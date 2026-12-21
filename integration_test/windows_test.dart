@@ -50,7 +50,7 @@ void main() {
     }
 
     await tap(find.byTooltip('Uusi ostoslista'));
-    await tester.enterText(find.descendant(of: find.byType(Review), matching: find.byType(EditableText)).last, 'Lauantai');
+    await tester.enterText(find.byType(EditableText).last, 'Lauantai');
     await tap(find.text('Tallenna'));
     await tap(find.text('Lisää viisi esimerkkituotetta'));
     await tap(find.byTooltip('Lisää yksi').first);
