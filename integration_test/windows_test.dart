@@ -1,11 +1,41 @@
+import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:ostoslista/lists.dart';
 import 'package:ostoslista/main.dart';
+import 'package:ostoslista/review.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  const dir = String.fromEnvironment('OCR_TEST_DIR');
+  if (dir.isNotEmpty) {
+    testWidgets('recognize, edit and confirm a local photo', (tester) async {
+      final db = Lists(':memory:');
+      addTearDown(db.close);
+      db.photo(db.current, File('$dir/../fixture.png').readAsBytesSync());
+      await tester.pumpWidget(MainApp(lists: db));
+      await tester.pumpAndSettle();
+      final scan = find.text('Tunnista tuotteet');
+      await tester.ensureVisible(scan);
+      await tester.tap(scan);
+      await tester.pumpAndSettle(const Duration(milliseconds: 100),
+          EnginePhase.sendSemanticsUpdate, const Duration(minutes: 2));
+      expect(find.text('banaani'), findsOneWidget);
+      expect(find.text('3'), findsOneWidget);
+      expect(db.read(db.current).items, isEmpty);
+      await tester.enterText(find.descendant(of: find.byType(Review), matching: find.byType(EditableText)).first, 'Omena');
+      await tester.enterText(find.descendant(of: find.byType(Review), matching: find.byType(EditableText)).last, '4');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Lisää listalle (1)'));
+      await tester.pumpAndSettle();
+      final entry = db.read(db.current).items.single;
+      expect(entry.name, 'Omena');
+      expect(entry.count, 4);
+      expect(entry.id, isNull);
+    });
+  }
 
   testWidgets('create, edit and reopen a list on desktop', (tester) async {
     final db = Lists(':memory:');
@@ -20,7 +50,7 @@ void main() {
     }
 
     await tap(find.byTooltip('Uusi ostoslista'));
-    await tester.enterText(find.byType(EditableText).last, 'Lauantai');
+    await tester.enterText(find.descendant(of: find.byType(Review), matching: find.byType(EditableText)).last, 'Lauantai');
     await tap(find.text('Tallenna'));
     await tap(find.text('Lisää viisi esimerkkituotetta'));
     await tap(find.byTooltip('Lisää yksi').first);

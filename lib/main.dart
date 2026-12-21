@@ -6,6 +6,7 @@ import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'lists.dart';
+import 'review.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -177,7 +178,37 @@ class _EditorState extends State<Editor> {
     final image = await decodeImageFromList(bytes);
     image.dispose();
     db.photo(target, bytes);
-    if (mounted && target == id) setState(() => photo = bytes);
+    if (mounted && target == id) {
+      setState(() => photo = bytes);
+      if (Platform.isWindows) await reviewPhoto();
+    }
+  }
+
+  Future<void> reviewPhoto() async {
+    final target = id;
+    final bytes = photo!;
+    final results = recognize(bytes);
+    final result = await showDialog<List<Entry>>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => Review(photo: bytes, results: results),
+    );
+    if (!mounted || id != target || result == null) return;
+    final updated = [...items];
+    for (final row in result) {
+      final i = updated.indexWhere((e) => row.id != null && e.id == row.id);
+      if (i < 0) {
+        updated.add(row);
+      } else {
+        final n = updated[i].count + row.count;
+        if (n > 999) {
+          message('Liian suuri yhteismäärä. Tuotteita ei lisätty.');
+          return;
+        }
+        updated[i] = Entry(row.name, n, row.id);
+      }
+    }
+    save(updated);
   }
 
   Future<void> recover() async {
@@ -276,7 +307,10 @@ class _EditorState extends State<Editor> {
           setState(() => photo = null);
         }),
     ]),
-    Text(photo == null ? 'Kuva toimii muistiinpanona. Lisää tuotteet käsin.' : 'Suurenna kuva napauttamalla. Lisää tuotteet käsin.'),
+    if (Platform.isWindows && photo != null)
+      OutlinedButton(onPressed: reviewPhoto, child: const Text('Tunnista tuotteet'))
+    else
+      Text(Platform.isWindows ? 'Valitse kuva tunnistusta varten.' : 'Lisää tuotteet käsin.'),
     section('S-kauppojen valikoima'),
     const Text('Valitse tuote linkkiä varten. Uusi painallus kasvattaa määrää.'),
     const SizedBox(height: 8),

@@ -21,3 +21,4 @@ cv2.putText(page, 'Banaani 3', (80, 260), cv2.FONT_HERSHEY_SIMPLEX, 3, (20, 20, 
 rows = read(page)
 print(rows)
 assert any(row['name'] == 'banaani' and row['count'] == 3 and row['selected'] for row in rows)
+cv2.imwrite(str(Path(sys.executable).parent.parent / 'fixture.png'), page)

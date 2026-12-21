@@ -1,0 +1,144 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'lists.dart';
+
+class Suggestion {
+  Suggestion(this.raw, this.name, this.amount, this.include);
+  final String raw;
+  String name;
+  String amount;
+  bool include;
+  Product? product;
+
+  Entry? get entry {
+    final n = int.tryParse(amount);
+    if (name.trim().isEmpty || n == null || n < 1 || n > 999) return null;
+    return Entry(name.trim(), n, product?.id);
+  }
+}
+
+Future<List<Suggestion>> recognize(Uint8List bytes) async {
+  const testDir = String.fromEnvironment('OCR_TEST_DIR');
+  final dir = testDir.isNotEmpty ? testDir : '${File(Platform.resolvedExecutable).parent.path}/ocr';
+  final process = await Process.start('$dir/python.exe', ['-X', 'utf8', '$dir/engine.py'],
+      workingDirectory: dir, includeParentEnvironment: true);
+  try {
+    final output = process.stdout.transform(utf8.decoder).join();
+    final errors = process.stderr.drain<void>();
+    process.stdin.add(bytes);
+    await process.stdin.close().timeout(const Duration(seconds: 15));
+    final code = await process.exitCode.timeout(const Duration(seconds: 100));
+    await errors;
+    final result = await output;
+    if (code != 0) throw const FormatException();
+    return [
+      for (final row in jsonDecode(result) as List)
+        Suggestion(row['raw'], row['name'], row['count'].toString(), row['selected']),
+    ];
+  } finally {
+    process.kill();
+  }
+}
+
+class Review extends StatefulWidget {
+  const Review({super.key, required this.photo, required this.results});
+  final Uint8List photo;
+  final Future<List<Suggestion>> results;
+
+  @override
+  State<Review> createState() => _ReviewState();
+}
+
+class _ReviewState extends State<Review> {
+  Widget tile(Suggestion row) {
+    final product = row.product;
+    return Card(key: ObjectKey(row), child: Padding(
+      padding: const EdgeInsets.all(10),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Checkbox(value: row.include, onChanged: (v) => setState(() => row.include = v!)),
+          Expanded(child: TextFormField(
+            key: ValueKey(product?.id),
+            initialValue: row.name,
+            decoration: const InputDecoration(labelText: 'Tuote'),
+            readOnly: product != null,
+            onChanged: (v) => setState(() {
+              row.name = v;
+              row.include = true;
+            }),
+          )),
+          const SizedBox(width: 12),
+          SizedBox(width: 68, child: TextFormField(
+            initialValue: row.amount,
+            decoration: const InputDecoration(labelText: 'Kpl'),
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            onChanged: (v) => setState(() => row.amount = v),
+          )),
+        ]),
+        if (row.include && row.entry == null)
+          const Text('Anna nimi ja määrä 1–999.'),
+        Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 12, children: [
+          Text('Kuvasta luettu  ·  ${row.raw}'),
+          if (product == null)
+            PopupMenuButton<Product>(
+              tooltip: 'Valitse kauppatuote',
+              itemBuilder: (_) => [
+                for (final p in products)
+                  PopupMenuItem(value: p, child: Text('${p.name} · ${p.pack}')),
+              ],
+              onSelected: (p) => setState(() {
+                row.product = p;
+                row.name = p.name;
+                row.include = true;
+              }),
+              child: const Padding(padding: EdgeInsets.all(10),
+                child: Text('Valitse kauppatuote ▾')),
+            )
+          else
+            TextButton(onPressed: () => setState(() => row.product = null),
+              child: Text('${product.pack}  × Poista linkitys')),
+        ]),
+      ]),
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) => Dialog.fullscreen(child: Scaffold(
+    appBar: AppBar(title: const Text('Tarkista ehdotukset'), leading: const CloseButton()),
+    body: FutureBuilder<List<Suggestion>>(
+      future: widget.results,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return const Center(child: Text('Tunnistus epäonnistui. Tarkista asennus tai lisää tuotteet käsin.'));
+        }
+        final rows = snapshot.data;
+        if (rows == null) {
+          return const Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+            CircularProgressIndicator(), Text('Luetaan kuvaa tällä laitteella…'),
+          ]));
+        }
+        if (rows.isEmpty) return const Center(child: Text('Tuotteita ei löytynyt. Kokeile lähempää kuvaa.'));
+        final chosen = rows.where((r) => r.include);
+        final valid = chosen.isNotEmpty && chosen.every((r) => r.entry != null);
+        return Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 760),
+          child: Column(children: [
+            Expanded(child: ListView(padding: const EdgeInsets.all(12), children: [
+              SizedBox(height: 180, child: InteractiveViewer(maxScale: 10,
+                child: Image.memory(widget.photo, fit: BoxFit.contain))),
+              const Text('Tarkista nimet ja määrät. Epävarmat rivit voivat jäädä valitsematta. '
+                'Vain linkitetyt kauppatuotteet siirtyvät S-kauppoihin.'),
+              for (final row in rows) tile(row),
+            ])),
+            SafeArea(child: Padding(padding: const EdgeInsets.all(12), child: FilledButton(
+              onPressed: valid ? () => Navigator.pop(context, [for (final r in chosen) r.entry!]) : null,
+              child: Text('Lisää listalle (${chosen.length})'),
+            ))),
+          ]),
+        ));
+      },
+    ),
+  ));
+}

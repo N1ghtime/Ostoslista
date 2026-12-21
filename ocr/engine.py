@@ -59,7 +59,24 @@ def scan(image):
         texts = views(image[max(y-4, 0):y+h+4, max(x-4, 0):x+w+4])
         rows.append((x, y, w, h, texts))
 
+    headers = {'MAITO', 'HEVI', 'LIHA', 'TEOLLINEN', 'LAPSET'}
+    titles = [y for _, y, _, _, texts in rows if headers.intersection(texts)]
+    # Multiple headings locate the list below unrelated background print.
+    top = min(titles) if len(titles) >= 2 else 0
+    consumed = set()
     for x, y, w, h, texts in rows:
+        if y + h < top or (x, y) in consumed or headers.intersection(texts):
+            continue
+        # A hyphen can split a short prefix from the rest of a compound.
+        if key(texts[0]) == 'wc':
+            for a, b, c, d, suffix in rows:
+                if 0 <= a-x-w < h/2 and abs(b-y) < h/2 and len(key(suffix[0])) >= 2:
+                    consumed.add((a, b))
+                    w = a+c-x
+                    h = max(y+h, b+d) - min(y, b)
+                    y = min(y, b)
+                    texts = views(image[max(0, y-4):y+h+4, max(0, x-4):x+w+4])
+                    break
         raw = next((s for s in texts if len(key(s)) >= 2), '')
         if not raw or raw.strip('• .') in {'MAITO', 'HEVI', 'LIHA', 'TEOLLINEN', 'LAPSET'}:
             continue
@@ -68,7 +85,7 @@ def scan(image):
         end = min([x+w+round(1.45*h)] + [a-6 for a, s in right if len(key(s)) > 1])
         variants = texts + views(image[y:y+h, max(0, x-3):end])
         count = next((amount(s) for s in variants if amount(s) is not None), None)
-        if right and right[0][0]-x-w < 1.6*h and re.fullmatch(r'\d+[xX]?', right[0][1]):
+        if count is None and right and right[0][0]-x-w < 1.6*h and re.fullmatch(r'\d+[xX]?', right[0][1]):
             count = amount(right[0][1])
         scores = sorted((max(SequenceMatcher(None, key(word), key(s)).ratio()
                              for s in variants), word) for word in WORDS)
@@ -79,10 +96,9 @@ def scan(image):
         if word:
             yield dict(raw=raw, name='konetiskitabletit' if word == 'konetiskitbl' else word,
                        count=1 if count is None else count,
-                       selected=confident and (word != "maito" or key(raw) == word) and x+w < image.shape[1]-2)
+                       selected=confident and (word != "maito" or raw.islower() or count is not None) and x+w < image.shape[1]-2)
 
 
 if __name__ == '__main__':
     photo = cv.imdecode(np.frombuffer(sys.stdin.buffer.read(), np.uint8), cv.IMREAD_COLOR)
     print(json.dumps(list(scan(photo))))
-
