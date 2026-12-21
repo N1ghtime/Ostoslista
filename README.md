@@ -34,3 +34,14 @@ Latin PP-OCRv5 via [ONNX conversion](https://huggingface.co/ogkalu/ppocr-v5-onnx
 The dictionary and heuristics are intended for short Finnish grocery
 lines. Headings, clipping, detached digits, units and similar spellings
 can cause errors. Only the first 150 detected regions are processed.
+
+### Local spelling corrections
+
+Edit a suggested name and tick **Muista kirjoitusasu** before confirming
+the list. Only checked, unlinked edits are learned. Closing the review
+discards pending corrections. The SQLite dictionary matches the raw OCR
+text ignoring case, extra spaces, leading bullets and trailing quantities.
+A remembered spelling is marked **Muistettu korjaus** and keeps the new
+scan's count. A different OCR error may need a separate correction.
+Edit and remember again to replace it, or remove it in **Asetukset**.
+This does not assign a shop product, change old lists or train a model.

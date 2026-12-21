@@ -157,6 +157,7 @@ class _EditorState extends State<Editor> {
     await showDialog<void>(context: context, builder: (ctx) => StatefulBuilder(
       builder: (_, update) => AlertDialog(
         title: const Text('Asetukset'),
+        scrollable: true,
         content: Column(mainAxisSize: MainAxisSize.min, children: [
           SwitchListTile(
             title: const Text('Näytä pakkaustiedot'), value: showPacks,
@@ -165,6 +166,19 @@ class _EditorState extends State<Editor> {
               update(() {});
             },
           ),
+          if (Platform.isWindows) ...[
+            const Text('Muistetut kirjoitusasut'),
+            for (final pair in db.spellings.entries)
+              ListTile(
+                title: Text(pair.value),
+                subtitle: Text(pair.key),
+                trailing: IconButton(
+                  tooltip: 'Unohda korjaus',
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: () => update(() => db.forget(pair.key)),
+                ),
+              ),
+          ],
           const Text('Listat ja kuvat tallennetaan tälle laitteelle. Ostoslinkki sisältää valitut tuotteet ja määrät.'),
         ]),
         actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Sulje'))],
@@ -187,15 +201,15 @@ class _EditorState extends State<Editor> {
   Future<void> reviewPhoto() async {
     final target = id;
     final bytes = photo!;
-    final results = recognize(bytes);
-    final result = await showDialog<List<Entry>>(
+    final results = recognize(bytes, db.spellings);
+    final result = await showDialog<Reviewed>(
       context: context,
       barrierDismissible: false,
       builder: (_) => Review(photo: bytes, results: results),
     );
     if (!mounted || id != target || result == null) return;
     final updated = [...items];
-    for (final row in result) {
+    for (final row in result.entries) {
       final i = updated.indexWhere((e) => row.id != null && e.id == row.id);
       if (i < 0) {
         updated.add(row);
@@ -208,7 +222,12 @@ class _EditorState extends State<Editor> {
         updated[i] = Entry(row.name, n, row.id);
       }
     }
-    save(updated);
+    try {
+      db.saveReview(id, title, updated, result.corrections);
+      setState(() => items = updated);
+    } catch (_) {
+      message('Listan ja korjausten tallennus epäonnistui.');
+    }
   }
 
   Future<void> recover() async {

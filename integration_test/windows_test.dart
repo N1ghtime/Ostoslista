@@ -28,12 +28,22 @@ void main() {
       await tester.enterText(find.descendant(of: find.byType(Review), matching: find.byType(EditableText)).first, 'Omena');
       await tester.enterText(find.descendant(of: find.byType(Review), matching: find.byType(EditableText)).last, '4');
       await tester.pumpAndSettle();
+      final remember = find.text('Muista kirjoitusasu');
+      await tester.ensureVisible(remember);
+      await tester.tap(remember);
+      await tester.pumpAndSettle();
+      expect(db.spellings, isEmpty);
       await tester.tap(find.text('Lisää listalle (1)'));
       await tester.pumpAndSettle();
       final entry = db.read(db.current).items.single;
       expect(entry.name, 'Omena');
       expect(entry.count, 4);
       expect(entry.id, isNull);
+      expect(db.spellings.values.single, 'Omena');
+      final again = await recognize(db.read(db.current).photo!, db.spellings);
+      expect(again.single.learned, isTrue);
+      expect(again.single.name, 'Omena');
+      expect(again.single.amount, '3');
     });
   }
 

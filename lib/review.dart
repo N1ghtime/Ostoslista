@@ -4,8 +4,29 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'lists.dart';
 
+typedef Reviewed = ({List<Entry> entries, Map<String, String> corrections});
+
+String spellingKey(String raw) => raw.toLowerCase()
+    .replaceFirst(RegExp(r'^[•.·\s]+'), '')
+    .replaceFirst(RegExp(r'\s*\d+\s*[x×]?\s*$'), '')
+    .replaceAll(RegExp(r'\s+'), ' ').trim();
+
 class Suggestion {
-  Suggestion(this.raw, this.name, this.amount, this.include);
+  Suggestion(this.raw, this.name, this.amount, this.include) : initial = name;
+  String initial;
+  bool remember = false;
+  bool learned = false;
+  bool get canLearn => product == null && include && entry != null &&
+      name.trim() != initial && spellingKey(raw).isNotEmpty;
+
+  void apply(Map<String, String> corrections) {
+    final saved = corrections[spellingKey(raw)];
+    if (saved == null) return;
+    initial = saved;
+    name = saved;
+    include = true;
+    learned = true;
+  }
   final String raw;
   String name;
   String amount;
@@ -19,7 +40,7 @@ class Suggestion {
   }
 }
 
-Future<List<Suggestion>> recognize(Uint8List bytes) async {
+Future<List<Suggestion>> recognize(Uint8List bytes, Map<String, String> corrections) async {
   const testDir = String.fromEnvironment('OCR_TEST_DIR');
   final dir = testDir.isNotEmpty ? testDir : '${File(Platform.resolvedExecutable).parent.path}/ocr';
   final process = await Process.start('$dir/python.exe', ['-X', 'utf8', '$dir/engine.py'],
@@ -35,7 +56,7 @@ Future<List<Suggestion>> recognize(Uint8List bytes) async {
     if (code != 0) throw const FormatException();
     return [
       for (final row in jsonDecode(result) as List)
-        Suggestion(row['raw'], row['name'], row['count'].toString(), row['selected']),
+        Suggestion(row['raw'], row['name'], row['count'].toString(), row['selected'])..apply(corrections),
     ];
   } finally {
     process.kill();
@@ -80,6 +101,15 @@ class _ReviewState extends State<Review> {
         ]),
         if (row.include && row.entry == null)
           const Text('Anna nimi ja määrä 1–999.'),
+        if (row.learned && row.name == row.initial && product == null)
+          const Text('Muistettu korjaus'),
+        if (row.canLearn)
+          CheckboxListTile(
+            title: const Text('Muista kirjoitusasu'),
+            subtitle: Text('${spellingKey(row.raw)} → ${row.name.trim()}'),
+            value: row.remember,
+            onChanged: (v) => setState(() => row.remember = v!),
+          ),
         Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 12, children: [
           Text('Kuvasta luettu  ·  ${row.raw}'),
           if (product == null)
@@ -91,6 +121,7 @@ class _ReviewState extends State<Review> {
               ],
               onSelected: (p) => setState(() {
                 row.product = p;
+                row.remember = false;
                 row.name = p.name;
                 row.include = true;
               }),
@@ -133,7 +164,13 @@ class _ReviewState extends State<Review> {
               for (final row in rows) tile(row),
             ])),
             SafeArea(child: Padding(padding: const EdgeInsets.all(12), child: FilledButton(
-              onPressed: valid ? () => Navigator.pop(context, [for (final r in chosen) r.entry!]) : null,
+              onPressed: valid ? () => Navigator.pop<Reviewed>(context, (
+                entries: [for (final r in chosen) r.entry!],
+                corrections: {
+                  for (final r in chosen)
+                    if (r.canLearn && r.remember) spellingKey(r.raw): r.name.trim(),
+                },
+              )) : null,
               child: Text('Lisää listalle (${chosen.length})'),
             ))),
           ]),

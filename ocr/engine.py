@@ -59,13 +59,30 @@ def scan(image):
         texts = views(image[max(y-4, 0):y+h+4, max(x-4, 0):x+w+4])
         rows.append((x, y, w, h, texts))
 
-    headers = {'MAITO', 'HEVI', 'LIHA', 'TEOLLINEN', 'LAPSET'}
+    headers = {'MAITO', 'HEVI', 'LIHA', 'TEOLLINEN', 'LAPSET', 'PAKASTE',
+               'PAKASTEET', 'KUIVAT', 'JUOMAT', 'KALA JA LIHA', 'MUUT'}
+    # Reverse-side print tends to disappear in the enhanced view.
+    # Compare against this page's contrast to retain faint pages.
+    def contrast(row):
+        x, y, w, h, _ = row
+        gray = cv.cvtColor(image[y:y+h, x:x+w], cv.COLOR_BGR2GRAY)
+        return np.median(gray) - np.percentile(gray, 3)
+
+    if rows:
+        contrasts = list(map(contrast, rows))
+        threshold = np.median(contrasts) * .55
+        rows = [row for row, value in zip(rows, contrasts)
+                if value >= threshold or row[4][1]]
     titles = [y for _, y, _, _, texts in rows if headers.intersection(texts)]
     # Multiple headings locate the list below unrelated background print.
     top = min(titles) if len(titles) >= 2 else 0
     consumed = set()
     for x, y, w, h, texts in rows:
         if y + h < top or (x, y) in consumed or headers.intersection(texts):
+            continue
+        if (len(titles) >= 2 and any(abs(y-t) < h*.55 for t in titles)
+                and any(s.isupper() and max(SequenceMatcher(None, s, title).ratio()
+                                            for title in headers) >= .55 for s in texts)):
             continue
         # A hyphen can split a short prefix from the rest of a compound.
         if key(texts[0]) == 'wc':
@@ -78,7 +95,7 @@ def scan(image):
                     texts = views(image[max(0, y-4):y+h+4, max(0, x-4):x+w+4])
                     break
         raw = next((s for s in texts if len(key(s)) >= 2), '')
-        if not raw or raw.strip('• .') in {'MAITO', 'HEVI', 'LIHA', 'TEOLLINEN', 'LAPSET'}:
+        if not raw or raw.strip('• .') in headers:
             continue
         right = sorted((a, other[0]) for a, b, _, d, other in rows
                        if a > x+w and abs(b+d/2-y-h/2) < .6*h)
@@ -91,6 +108,13 @@ def scan(image):
                              for s in variants), word) for word in WORDS)
         best, word = scores[-1]
         confident = best >= .70 and best - scores[-2][0] >= .05
+        # Repeated letters and diacritics often disappear in small crops.
+        if not confident and len(key(raw)) >= 4:
+            def folded(s):
+                return re.sub(r'(.)\1+', r'\1', key(s).translate(str.maketrans('äöå', 'aoa')))
+            matches = [w for w in WORDS if folded(w) == folded(raw)]
+            if len(matches) == 1:
+                word, confident = matches[0], True
         if not confident:
             word = re.sub(r'\d+ *[xX×]?$', '', raw).strip('• .-')
         if word:

@@ -42,8 +42,30 @@ class Lists {
  Lists(String path):db=sqlite3.open(path){
  db.execute('CREATE TABLE IF NOT EXISTS lists(id INTEGER PRIMARY KEY, title TEXT NOT NULL, items TEXT NOT NULL, photo BLOB, updated INTEGER NOT NULL)');
  db.execute('CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+ db.execute('CREATE TABLE IF NOT EXISTS spellings(source TEXT PRIMARY KEY, replacement TEXT NOT NULL)');
  if(all.isEmpty) create('Ostoslista');
  }
+ Map<String,String> get spellings => {
+   for (final row in db.select('SELECT * FROM spellings ORDER BY source'))
+     row['source'] as String: row['replacement'] as String,
+ };
+
+ void forget(String key) => db.execute('DELETE FROM spellings WHERE source=?', [key]);
+
+ void saveReview(int id, String title, List<Entry> items, Map<String,String> changes) {
+   db.execute('BEGIN');
+   try {
+     save(id, title, items);
+     for (final change in changes.entries) {
+       db.execute('INSERT OR REPLACE INTO spellings VALUES(?,?)', [change.key, change.value]);
+     }
+     db.execute('COMMIT');
+   } catch (_) {
+     db.execute('ROLLBACK');
+     rethrow;
+   }
+ }
+
  ResultSet get all=>db.select('SELECT id,title,updated FROM lists ORDER BY updated DESC,id DESC');
  String? getSetting(String key)=>db.select('SELECT value FROM settings WHERE key=?',[key]).firstOrNull?['value'];
  void setSetting(String key,String value)=>db.execute('INSERT OR REPLACE INTO settings VALUES(?,?)',[key,value]);
