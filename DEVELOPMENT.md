@@ -33,3 +33,11 @@ Do not commit credentials, private invitations, shopping history or signing file
 Flutter pins NDK 28.2.13676358. If automatic installation splits package names at semicolons on Windows, use a plain ASCII package file with one package per line and pass it with --package_file to sdkmanager.bat. Include platforms;android-36, build-tools;36.0.0, ndk;28.2.13676358 and cmake;3.22.1. Use the standard SDK license flow.
 
 The family transcription android-test-01.json stays local and is optional. Do not upload it to run the launch test.
+
+## Windows plugin setup and tests
+
+After dot-sourcing dev.ps1, run flutter pub get. If Flutter reports missing symbolic link support after resolving packages, run .\windows-plugins.ps1 and repeat flutter pub get. The script creates directory junctions only in the generated Windows plugin directory. Use it only with a trusted local Flutter dependency manifest.
+
+Run flutter test for database reopen, transfer encoding and widget coverage. Run flutter test integration_test/windows_test.dart -d windows for the native desktop workflow. The integration test uses a temporary in-memory database and never opens a real basket.
+
+For manual verification, import a test JPG, check zoom, restart the app and reopen the saved list. Check the copy action and product quantities in S-kaupat. Test Android camera capture on a physical phone.

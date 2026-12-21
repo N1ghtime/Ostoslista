@@ -1,16 +1,387 @@
+import 'dart:io';
+import 'dart:typed_data';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:path/path.dart' as path;
+import 'package:path_provider/path_provider.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'lists.dart';
 
-void main() {
-  runApp(const MainApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final folder = await getApplicationSupportDirectory();
+  final lists = Lists(path.join(folder.path, 'ostoslista.sqlite'));
+  runApp(MainApp(lists: lists));
 }
 
+const pine = Color(0xff145745);
+const paper = Color(0xfff6f7f1);
+
 class MainApp extends StatelessWidget {
-  const MainApp({super.key});
+  final Lists lists;
+  const MainApp({super.key, required this.lists});
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    debugShowCheckedModeBanner: false,
+    title: 'Ostoslista',
+    locale: const Locale('fi'),
+    supportedLocales: const [Locale('fi')],
+    localizationsDelegates: GlobalMaterialLocalizations.delegates,
+    theme: ThemeData(
+      colorScheme: ColorScheme.fromSeed(seedColor: pine, primary: pine),
+      scaffoldBackgroundColor: paper,
+      appBarTheme: const AppBarTheme(backgroundColor: paper, foregroundColor: pine),
+    ),
+    home: Editor(lists),
+  );
+}
+
+class Editor extends StatefulWidget {
+  final Lists db;
+  const Editor(this.db, {super.key});
+  @override
+  State<Editor> createState() => _EditorState();
+}
+
+class _EditorState extends State<Editor> {
+  late int id;
+  late String title;
+  late List<Entry> items;
+  Uint8List? photo;
+  final input = TextEditingController();
+  Lists get db => widget.db;
+  bool get showPacks => db.getSetting('packs') != '0';
+
+  @override
+  void initState() {
+    super.initState();
+    load(db.current);
+    if (Platform.isAndroid) recover();
+  }
+
+  @override
+  void dispose() {
+    input.dispose();
+    super.dispose();
+  }
+
+  void load(int next) {
+    final data = db.read(next);
+    db.select(next);
+    id = next;
+    title = data.title;
+    items = data.items;
+    photo = data.photo;
+    input.clear();
+  }
+
+  void message(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  void save(List<Entry> updated, [String? name]) {
+    try {
+      db.save(id, name ?? title, updated);
+      setState(() {
+        title = name ?? title;
+        items = updated;
+      });
+    } catch (_) {
+      message('Tallennus epäonnistui. Tarkista levytila.');
+    }
+  }
+
+  void add(Entry row) {
+    final index = items.indexWhere((e) => row.id != null && e.id == row.id);
+    if (index < 0) {
+      save([...items, row]);
+    } else {
+      quantity(index, items[index].count + row.count);
+    }
+  }
+
+  void quantity(int index, int n) {
+    final old = items[index];
+    if (n < 1 || n > 999) return;
+    save([...items]..[index] = Entry(old.name, n, old.id));
+  }
+
+  Future<String?> ask(String label, String initial) async {
+    var value = initial;
+    return showDialog<String>(context: context, builder: (ctx) {
+      void submit() {
+        if (value.trim().isNotEmpty) Navigator.pop(ctx, value.trim());
+      }
+      return AlertDialog(
+        title: Text(label),
+        content: TextFormField(
+          initialValue: initial, autofocus: true, maxLength: 80,
+          onChanged: (v) => value = v, onFieldSubmitted: (_) => submit(),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Peruuta')),
+          FilledButton(onPressed: submit, child: const Text('Tallenna')),
+        ],
+      );
+    });
+  }
+
+  Future<void> newList() async {
+    final name = await ask('Uusi ostoslista', '');
+    if (name != null && mounted) setState(() => load(db.create(name)));
+  }
+
+  Future<void> history() async {
+    final next = await showModalBottomSheet<int>(
+      context: context, showDragHandle: true,
+      builder: (ctx) => SafeArea(child: ListView(shrinkWrap: true, children: [
+        const ListTile(title: Text('Aiemmat ostoslistat')),
+        for (final row in db.all)
+          ListTile(
+            leading: Icon(row['id'] == id ? Icons.check_circle : Icons.list_alt),
+            title: Text(row['title']),
+            subtitle: Text(DateTime.fromMicrosecondsSinceEpoch(row['updated']).toString().substring(0,16)),
+            onTap: () => Navigator.pop(ctx, row['id']),
+          ),
+      ])),
+    );
+    if (next != null && mounted) setState(() => load(next));
+  }
+
+  Future<void> settings() async {
+    await showDialog<void>(context: context, builder: (ctx) => StatefulBuilder(
+      builder: (_, update) => AlertDialog(
+        title: const Text('Asetukset'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          SwitchListTile(
+            title: const Text('Näytä pakkaustiedot'), value: showPacks,
+            onChanged: (on) {
+              db.setSetting('packs', on ? '1' : '0');
+              update(() {});
+            },
+          ),
+          const Text('Listat ja kuvat tallennetaan tälle laitteelle. Ostoslinkki sisältää valitut tuotteet ja määrät.'),
+        ]),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Sulje'))],
+      ),
+    ));
+    if (mounted) setState(() {});
+  }
+
+  Future<void> attach(XFile file, int target) async {
+    final bytes = await file.readAsBytes();
+    final image = await decodeImageFromList(bytes);
+    image.dispose();
+    db.photo(target, bytes);
+    if (mounted && target == id) setState(() => photo = bytes);
+  }
+
+  Future<void> recover() async {
+    final target = id;
+    try {
+      final result = await ImagePicker().retrieveLostData();
+      final file = result.files?.firstOrNull;
+      if (file != null) await attach(file, target);
+    } catch (_) {
+      message('Kuvan palautus epäonnistui.');
+    }
+  }
+
+  Future<void> pick(ImageSource source) async {
+    final target = id;
+    try {
+      final file = await ImagePicker().pickImage(source: source, maxWidth: 3000);
+      if (file != null) await attach(file, target);
+    } catch (_) {
+      message('Kuvan avaaminen epäonnistui. Kokeile JPG- tai PNG-kuvaa.');
+    }
+  }
+
+  void viewPhoto() {
+    showDialog<void>(context: context, builder: (ctx) => Dialog.fullscreen(
+      child: Stack(fit: StackFit.expand, children: [
+        InteractiveViewer(maxScale: 8, child: Image.memory(photo!, fit: BoxFit.contain)),
+        Positioned(top: 14, right: 14, child: IconButton.filled(
+          tooltip: 'Sulje', onPressed: () => Navigator.pop(ctx), icon: const Icon(Icons.close),
+        )),
+      ]),
+    ));
+  }
+
+  Future<void> review() async {
+    final matched = items.where((e) => e.product != null).toList();
+    final missing = items.where((e) => e.product == null).toList();
+    final url = matched.isEmpty ? null : shoppingLink(matched);
+    final open = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('Tarkista ostoslista'),
+      scrollable: true,
+      content: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        for (final e in matched) Text('${e.count} × ${e.name} · ${e.product!.pack}'),
+        if (matched.any((e) => e.id == products[1].id))
+          const Padding(padding: EdgeInsets.only(top: 12), child: Text('Banaanit siirtyvät kappaleina. Tarkista paino ostoskorissa.')),
+        if (missing.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          const Text('Eivät siirry linkillä', style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xff994019))),
+          for (final e in missing) Text('${e.count} × ${e.name}'),
+          const Text('Lisää nämä itse S-kaupoissa.'),
+        ],
+        const SizedBox(height: 16),
+        Text(url == null ? 'Valitse ensin tuote valikoimasta.' : 'Tarkista saatavuus ja lisää tuotteet itse ostoskoriin S-kaupoissa.'),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Takaisin')),
+        if (url != null) ...[
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Kopioi linkki')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Avaa S-kaupat')),
+        ],
+      ],
+    ));
+    if (url == null || open == null) return;
+    try {
+      if (!open) {
+        await Clipboard.setData(ClipboardData(text: url.toString()));
+        message('Linkki kopioitu');
+      } else if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
+        message('Avaaminen epäonnistui. Kopioi linkki selaimeen.');
+      }
+    } catch (_) {
+      message('Toiminto epäonnistui. Yritä uudelleen.');
+    }
+  }
+
+  Widget section(String text) => Padding(
+    padding: const EdgeInsets.only(top: 18, bottom: 10),
+    child: Text(text, style: const TextStyle(fontSize: 17, color: pine, fontWeight: FontWeight.w700)),
+  );
+
+  Widget tools() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    section('Käsinkirjoitettu lista'),
+    if (photo != null)
+      InkWell(onTap: viewPhoto, child: ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: Image.memory(photo!, height: 175, fit: BoxFit.cover),
+      )),
+    Wrap(spacing: 6, children: [
+      TextButton.icon(onPressed: () => pick(ImageSource.gallery),
+        icon: const Icon(Icons.photo_outlined), label: Text(photo == null ? 'Valitse kuva' : 'Vaihda kuva')),
+      if (Platform.isAndroid) TextButton.icon(onPressed: () => pick(ImageSource.camera),
+        icon: const Icon(Icons.camera_alt_outlined), label: const Text('Ota kuva')),
+      if (photo != null) IconButton(tooltip: 'Poista kuva', icon: const Icon(Icons.delete_outline),
+        onPressed: () {
+          db.photo(id, null);
+          setState(() => photo = null);
+        }),
+    ]),
+    Text(photo == null ? 'Kuva toimii muistiinpanona. Lisää tuotteet käsin.' : 'Suurenna kuva napauttamalla. Lisää tuotteet käsin.'),
+    section('S-kauppojen valikoima'),
+    const Text('Valitse tuote linkkiä varten. Uusi painallus kasvattaa määrää.'),
+    const SizedBox(height: 8),
+    for (final p in products) Card(
+      margin: const EdgeInsets.symmetric(vertical: 3), elevation: 0, color: Colors.white,
+      child: ListTile(
+        title: Text(p.name), subtitle: Text(p.pack), trailing: const Icon(Icons.add_circle_outline, color: pine),
+        onTap: () => add(Entry.product(p)),
+      ),
+    ),
+  ]);
+
+  void submit(String value) {
+    final text = value.trim();
+    if (text.isEmpty) return;
+    add(Entry(text, 1));
+    input.clear();
+  }
+
+  Widget line(int i) {
+    final entry = items[i];
+    final p = entry.product;
+    return Container(
+      key: ValueKey('row-$i'),
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(14, 8, 4, 8),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+      child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        SizedBox(width: 184, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(entry.name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
+          if (p == null) const Text('Vain omalla listalla', style: TextStyle(color: Color(0xff994019)))
+          else if (showPacks) Text(p.pack, style: const TextStyle(color: pine)),
+        ])),
+        Row(mainAxisSize: MainAxisSize.min, children: [
+          if (p == null) IconButton(tooltip: 'Muokkaa tuotetta', icon: const Icon(Icons.edit_outlined), onPressed: () async {
+            final name = await ask('Muokkaa tuotetta', entry.name);
+            if (name != null && mounted) save([...items]..[i] = Entry(name, entry.count));
+          }),
+          IconButton(tooltip: 'Vähennä', onPressed: entry.count == 1 ? null : () => quantity(i, entry.count - 1), icon: const Icon(Icons.remove)),
+          Text('${entry.count} kpl'),
+          IconButton(tooltip: 'Lisää yksi', onPressed: entry.count >= 999 ? null : () => quantity(i, entry.count + 1), icon: const Icon(Icons.add)),
+          IconButton(tooltip: 'Poista tuote', onPressed: () => save([...items]..removeAt(i)), icon: const Icon(Icons.close)),
+        ]),
+      ]),
+    );
+  }
+
+  Widget editor() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    section('Tuotteet (${items.length})'),
+    TextField(
+      controller: input, onSubmitted: submit, maxLength: 80,
+      decoration: InputDecoration(
+        labelText: 'Oma tuote', counterText: '', filled: true, fillColor: Colors.white,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+        suffixIcon: IconButton(tooltip: 'Lisää oma tuote', onPressed: () => submit(input.text), icon: const Icon(Icons.add)),
+      ),
+    ),
+    const Padding(padding: EdgeInsets.symmetric(vertical: 10), child: Text('Omat tuotteet eivät siirry S-kauppoihin.')),
+    for (var i = 0; i < items.length; i++) line(i),
+    if (items.isEmpty) OutlinedButton.icon(
+      onPressed: () => save([for (final p in products) Entry.product(p, p.name == 'Tomaattimurska' ? 2 : 1)]),
+      icon: const Icon(Icons.playlist_add), label: const Text('Lisää viisi esimerkkituotetta'),
+    ),
+  ]);
 
   @override
   Widget build(BuildContext context) {
-    return const MaterialApp(
-      home: Scaffold(body: Center(child: Text('Ostoslista'))),
+    final wide = MediaQuery.sizeOf(context).width >= 840;
+    return Scaffold(
+      appBar: AppBar(
+        leading: IconButton(tooltip: 'Aiemmat ostoslistat', onPressed: history, icon: const Icon(Icons.history)),
+        title: const Text('Ostoslista'),
+        actions: [
+          IconButton(tooltip: 'Uusi ostoslista', onPressed: newList, icon: const Icon(Icons.add_circle_outline)),
+          IconButton(tooltip: 'Asetukset', onPressed: settings, icon: const Icon(Icons.settings_outlined)),
+        ],
+      ),
+      body: Align(alignment: Alignment.topCenter, child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1050),
+        child: ListView(key: ValueKey(id), padding: const EdgeInsets.fromLTRB(18, 12, 18, 28), children: [
+          Container(padding: const EdgeInsets.all(20), decoration: BoxDecoration(color: pine, borderRadius: BorderRadius.circular(22)),
+            child: Row(children: [
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('OMA LISTA', style: TextStyle(color: Color(0xffc7efae), letterSpacing: 2, fontWeight: FontWeight.bold)),
+                Text(title, style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700, color: Colors.white)),
+              ])),
+              IconButton(tooltip: 'Nimeä lista', color: Colors.white, icon: const Icon(Icons.edit_outlined), onPressed: () async {
+                final name = await ask('Nimeä lista', title);
+                if (name != null && mounted) save(items, name);
+              }),
+            ]),
+          ),
+          if (wide) Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(flex: 3, child: editor()), const SizedBox(width: 24), Expanded(flex: 2, child: tools()),
+          ]) else ...[editor(), tools()],
+        ]),
+      )),
+      bottomNavigationBar: SafeArea(child: Padding(padding: const EdgeInsets.all(12),
+        child: Center(heightFactor: 1, child: FilledButton.icon(
+          style: FilledButton.styleFrom(minimumSize: const Size(260, 50)),
+          onPressed: items.isEmpty ? null : review, icon: const Icon(Icons.shopping_basket_outlined),
+          label: const Text('Siirry S-kauppaan'),
+        )),
+      )),
     );
   }
 }
