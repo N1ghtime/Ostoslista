@@ -1,0 +1,50 @@
+name: Windows
+on:
+  push:
+    branches: [main, feature/chunk-2b]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  desktop:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install Flutter 3.50.3
+        run: |
+          $zip = "$env:RUNNER_TEMP\flutter.zip"
+          curl.exe -fsSL --retry 3 -o $zip https://storage.googleapis.com/flutter_infra_release/releases/stable/windows/flutter_windows_3.50.3-stable.zip
+          if ((Get-FileHash $zip).Hash -ne '83e0f5179acbef95a2f01db609753820296834fb7b4e15907a425726fb9963b3') { throw 'SDK checksum mismatch' }
+          tar.exe -xf $zip -C $env:RUNNER_TEMP
+          if ($LASTEXITCODE) { throw 'SDK extraction failed' }
+          Remove-Item -LiteralPath $zip
+          "$env:RUNNER_TEMP\flutter\bin" >> $env:GITHUB_PATH
+      - name: Resolve locked packages
+        run: flutter pub get --enforce-lockfile
+      - name: Analyze
+        run: flutter analyze --no-pub
+      - name: Database, link and widget tests
+        if: success() || failure()
+        run: flutter test --no-pub --reporter expanded
+      - name: Native Windows workflow
+        if: success() || failure()
+        run: flutter test --no-pub integration_test/windows_test.dart -d windows --reporter expanded
+      - name: Compile desktop application
+        run: flutter build windows --release --no-pub
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Ostoslista-Windows-x64
+          path: build/windows/x64/runner/Release/
+          if-no-files-found: error
+          retention-days: 7

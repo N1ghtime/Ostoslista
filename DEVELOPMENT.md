@@ -26,7 +26,7 @@ This PC uses Flutter 3.50.3 stable, Dart 3.14.3, Temurin 21, Android API 36 and 
 7. Test offline recovery and unavailable products.
 8. Verify the standalone Android workflow. Defer meal planning and cross-device sync.
 
-Do not commit credentials, private invitations, shopping history or signing files. Keep the remote private.
+Do not commit credentials, private invitations, shopping history or signing files. Only publish synthetic test data.
 
 ## Android SDK provisioning
 
