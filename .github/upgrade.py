@@ -18,8 +18,12 @@ def launch():
 
 
 def find(label):
-    for _ in range(8):
-        adb("shell", "uiautomator", "dump", "/sdcard/ui.xml")
+    labels = []
+    for _ in range(10):
+        result = adb("shell", "uiautomator", "dump", "/sdcard/ui.xml")
+        if "dumped" not in result:
+            time.sleep(2)
+            continue
         nodes = ET.fromstring(adb("exec-out", "cat", "/sdcard/ui.xml"))
         labels = []
         for node in nodes.iter("node"):
