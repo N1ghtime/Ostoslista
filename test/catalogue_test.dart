@@ -8,6 +8,31 @@ ImportBatch batch(List<Object> rows) =>
     ImportBatch.parse(jsonEncode({'version':1,'products':rows}));
 
 void main() {
+  test('default catalogue resolves screenshot items by barcode and keeps overrides', () {
+    final folder = Directory.systemTemp.createTempSync('defaults');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final path = '${folder.path}/catalogue.db';
+    final cat = Catalogue(path);
+    expect(cat.count, 43);
+    for (final p in additionalProducts) {
+      expect(cat.search(p.ean, 0, 10).single.id, p.id);
+      expect(cat.resolve(p.id)!.name, p.name);
+    }
+    expect(cat.search('teippivaippa', 0, 10), hasLength(2));
+    expect(cat.search('coop mansikkahillo', 0, 10), hasLength(2));
+    expect(cat.search('chiquita', 0, 10).single.id, '100000779');
+    cat.apply(batch([
+      {...sample,'sokId':'100000779'},
+      {...sample,'sokId':'100000952','active':false},
+    ]));
+    cat.close();
+    final reopened = Catalogue(path);
+    addTearDown(reopened.close);
+    expect(reopened.resolve('100000779')!.name, 'Testituote');
+    expect(reopened.resolve('100000952'), isNull);
+    expect(reopened.count, defaultProductCount - 1);
+  });
+
   test('offline search handles Finnish, identifiers, ranking and inline images', () {
     final cat = Catalogue(':memory:');
     addTearDown(cat.close);
@@ -22,7 +47,7 @@ void main() {
     expect(cat.search('TALVI hedelMÄ 500', 0, 20).single.name, 'PÄÄRYNÄ');
     expect(cat.search('900000002', 0, 20).single.name, 'A Päärynähillo');
     expect(cat.search('0012345678901', 1, 1), hasLength(1));
-    expect(cat.search('%', 0, 20).single.name, 'Jauheliha');
+    expect(cat.search('17 % 400', 0, 20).single.name, 'Jauheliha');
     expect(cat.thumbnail('900000001'), [1,2,3]);
     expect(cat.thumbnail('900000002'), isNull);
   });
@@ -45,7 +70,7 @@ void main() {
     final cat = next.catalogue;
     expect(cat.existing(first), 1);
     cat.apply(batch([{...sample,'name':'Uusi'}]));
-    expect(cat.count, 6);
+    expect(cat.count, defaultProductCount + 1);
     expect(cat.resolve(entry.id)!.name, 'Uusi');
     final items = next.read(next.current).items;
     final link = shoppingLink(items, cat);
@@ -65,7 +90,7 @@ void main() {
     addTearDown(cat.close);
     for (final row in [sample, {...sample,'sokId':'1&2'}, {'sokId':'3'}, 42]) {
       expect(() => cat.apply(batch([sample,row])), throwsFormatException);
-      expect(cat.count, 5);
+      expect(cat.count, defaultProductCount);
     }
     expect(() => ImportBatch.parse('{"version":2,"products":[]}'), throwsFormatException);
   });

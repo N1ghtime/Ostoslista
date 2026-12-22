@@ -11,6 +11,50 @@ const products=<Product>[
 (name:'Makaroni',pack:'Myllyn Paras · 400 g',id:'100000646'),
 ];
 
+// Additional offline defaults. Keep the five-item demo independent.
+const additionalProducts = [
+  (id: '100000779', name: 'Chiquita banaani', pack: 'kappaleittain', ean: '2000503600002'),
+  (id: '100011021', name: 'Coop tumma siemenetön viinirypäle', pack: '500 g', ean: '6414894500401'),
+  (id: '100010202', name: 'Kotimaista jääsalaatti', pack: '100 g · Suomi', ean: '6414894500135'),
+  (id: '100000952', name: 'Kotimaista kurkku', pack: 'kappaleittain', ean: '2000604700007'),
+  (id: '100000158', name: 'Paprika punainen', pack: 'kappaleittain', ean: '2000631800008'),
+  (id: '100000917', name: 'Tomaatti Suomi', pack: 'kappaleittain', ean: '2000614400003'),
+  (id: '100007255', name: 'Xtra mozzarellajuusto', pack: '210/125 g · 17 %', ean: '7340011404811'),
+  (id: '110916724', name: 'Coop leivinarkki', pack: '24 kpl', ean: '7340191163492'),
+  (id: '110595183', name: 'LOTUS Emilia talouspaperi', pack: 'valkoinen 1/2 arkki · 4 rll', ean: '7310361137622'),
+  (id: '100004124', name: 'LOTUS Soft Embo WC-paperi', pack: '16 rll', ean: '6413200330404'),
+  (id: '110955368', name: 'LIBERO Up&Go housuvaippa', pack: 'koko 6 · 50 kpl · 12–17 kg', ean: '7322542422564'),
+  (id: '102001795', name: 'Muuti luomu puolukka-mustikka-ruispuuro', pack: '110 g · 8 kk', ean: '4740073075357'),
+  (id: '110513912', name: 'Rainbow maissinaksut luomu', pack: '30 g · 7 kk', ean: '7340191133853'),
+  (id: '111139803', name: 'Semper Lasagne lastenateria', pack: '120 g · 6 kk', ean: '7310100974693'),
+  (id: '110204626', name: 'Pågen Hönö Saaristolaisrieska', pack: '630 g', ean: '7311070014631'),
+  (id: '100578948', name: 'Kotimaista kanan fileesuikale hunaja', pack: '800 g', ean: '6414891801204'),
+  (id: '110130440', name: 'Snellman Kunnon naudan jauheliha', pack: '10 % · 700 g', ean: '6409620012372'),
+  (id: '100014674', name: 'Keiju laktoositon kasvirasvalevite', pack: '70 % · 600 g', ean: '6438207011620'),
+  (id: '100812882', name: 'Kotimaista rasvaton maito', pack: '1 l', ean: '6415712506032'),
+  (id: '100019272', name: 'Oatly iKaffe kaurajuoma', pack: '1 l', ean: '7394376616037'),
+  (id: '100805721', name: 'Valio pehmeä maitorahka maustamaton', pack: '250 g', ean: '6408430042081'),
+  (id: '110565975', name: 'Coop Omena Royal Gala', pack: 'kappaleittain', ean: '2003505600001'),
+  (id: '100000180', name: 'Coop klementiini', pack: 'kappaleittain', ean: '2000507500001'),
+  (id: '100019973', name: 'Coop valkosipuli yksikyntinen', pack: '100 g', ean: '6414893387997'),
+  (id: '100010168', name: 'Kotimaista punasipuli', pack: '500 g', ean: '6414894500104'),
+  (id: '111188626', name: 'Coop Ruodoton lohifilee pakaste ASC', pack: 'n. 1 kg', ean: '2396012200001'),
+  (id: '110955393', name: 'LIBERO Comfort teippivaippa koko 6', pack: '64 kpl · 13–20 kg', ean: '7310361148819'),
+  (id: '110955386', name: 'LIBERO Comfort teippivaippa koko 7', pack: '28 kpl · 16–26 kg', ean: '7322542276839'),
+  (id: '100035072', name: 'PILTTI Pohjoisen maut perunamuusia, lihapullia ja puolukkaa', pack: 'lastenateria · 190 g · 8 kk', ean: '7613036575270'),
+  (id: '102014946', name: 'Arla Aamu+ AB laktoositon vadelma jogurtti', pack: '1 kg', ean: '6413300024807'),
+  (id: '100036478', name: 'Kotimaista kaurajuoma UHT', pack: '1 l', ean: '6414891802126'),
+  (id: '100865596', name: 'Kotimaista rasvaton piimä', pack: '1 l', ean: '6414893386204'),
+  (id: '100001743', name: 'Pakkasmarja 100 % suomalainen mustikka', pack: '1 kg', ean: '6411810002100'),
+  (id: '100011166', name: 'Xtra mansikkavalmiste', pack: '800 g', ean: '7340011423201'),
+  (id: '111291704', name: 'Coop mansikkahillo', pack: '400 g', ean: '7340191188846'),
+  (id: '110817820', name: 'Coop mansikkahillo pullossa', pack: '400 g', ean: '7340191154414'),
+  (id: '100005513', name: 'Dronningholm Mansikka marjavalmiste', pack: '1 kg', ean: '6412000016907'),
+  (id: '110857643', name: 'Coop viikuna-omenahillo', pack: '85 g', ean: '7340191161603'),
+];
+
+final defaultProductCount = products.length + additionalProducts.length;
+
 class ImportBatch {
   final List<Map<String, dynamic>> _rows;
   int get length => _rows.length;
@@ -70,9 +114,22 @@ class Catalogue {
       active INTEGER NOT NULL, updated TEXT NOT NULL)''');
     _db.execute('CREATE INDEX IF NOT EXISTS by_name ON products(active,name,sok_id)');
     _db.execute('CREATE INDEX IF NOT EXISTS by_ean ON products(ean)');
-    for (final p in products) {
-      _db.execute('''INSERT OR IGNORE INTO products(sok_id,name,pack,unit,active,updated)
-        VALUES(?,?,?,'KPL',1,CURRENT_TIMESTAMP)''', [p.id,p.name,p.pack]);
+    final seed = _db.prepare('''INSERT OR IGNORE INTO products(sok_id,name,pack,ean,unit,active,updated)
+      VALUES(?,?,?,?,'KPL',1,CURRENT_TIMESTAMP)''');
+    try {
+      _db.execute('BEGIN');
+      for (final p in products) {
+        seed.execute([p.id,p.name,p.pack,null]);
+      }
+      for (final p in additionalProducts) {
+        seed.execute([p.id,p.name,p.pack,p.ean]);
+      }
+      _db.execute('COMMIT');
+    } catch (_) {
+      _db.execute('ROLLBACK');
+      rethrow;
+    } finally {
+      seed.close();
     }
   }
 

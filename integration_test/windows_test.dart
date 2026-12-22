@@ -115,7 +115,7 @@ void main() {
       await tester.tap(find.text(accept ? 'Tuo tuotteet' : 'Peruuta'));
       await tester.pumpAndSettle();
       expect(await result, accept);
-      expect(db.catalogue.count, accept ? 6 : 5);
+      expect(db.catalogue.count, defaultProductCount + (accept ? 1 : 0));
     }
     await tester.tap(browse);
     await tester.pumpAndSettle();

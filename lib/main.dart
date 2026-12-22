@@ -340,7 +340,7 @@ class _EditorState extends State<Editor> {
       scrollable: true,
       content: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         for (final e in matched) Text('${e.count} × ${db.catalogue.resolve(e.id)!.name} · ${db.catalogue.resolve(e.id)!.pack}'),
-        if (matched.any((e) => e.id == products[1].id))
+        if (matched.any((e) => e.id == products[1].id || e.id == '100000779'))
           const Padding(padding: EdgeInsets.only(top: 12), child: Text('Banaanit siirtyvät kappaleina. Tarkista paino ostoskorissa.')),
         if (missing.isNotEmpty) ...[
           const SizedBox(height: 16),

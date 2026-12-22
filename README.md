@@ -4,7 +4,7 @@ Finnish grocery list editor for Windows and Android. Create a list with the plus
 
 Attach a reference photo with **Valitse kuva** or take one on Android with **Ota kuva**. Tap the image to zoom. This version uses manual entry. Handwriting recognition is planned.
 
-Choose one of five known products or enter a free-text item. Repeat a product to increase its piece count. Under **Siirry S-kauppaan**, review the items, then copy the link or open it. Only matched products transfer. Free-text items remain visible for manual shopping. Bananas are sold by piece in this example. Check availability and quantities before adding to the basket.
+Choose a product from the offline catalogue or enter a free-text item. Repeat a product to increase its piece count. Under **Siirry S-kauppaan**, review the items, then copy the link or open it. Only matched products transfer. Free-text items remain visible for manual shopping. Bananas are sold by piece in this example. Check availability and quantities before adding to the basket.
 
 Data stays on the device until you share a link or open it in S-kaupat. Anyone with a link can see its product selection. The app does not place orders or handle account credentials.
 
@@ -76,8 +76,10 @@ rows or duplicate IDs reject the batch. Each supplied record replaces all
 fields of its ID in one SQLite transaction. Omitted products remain intact.
 Use active=false to retire a record. Existing lists keep their saved name
 and quantity and use current catalogue details when linked. The separate
-catalogue.db beside ostoslista.sqlite starts with five demonstration
-products. No full retailer dataset or live pricing is bundled.
+catalogue.db beside ostoslista.sqlite starts with 43 products including the original
+five demonstration products. Use **Selaa tuoteluetteloa** to search the
+full selection. Existing imported rows take precedence, including inactive
+products. The additional 38 entries include retail barcodes and SOK IDs. No full retailer dataset or live pricing is bundled.
 
 ### Product picker
 
