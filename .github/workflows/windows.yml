@@ -40,7 +40,6 @@ jobs:
       - name: Prepare offline recognition
         run: ./ocr/package.ps1 -Destination $env:RUNNER_TEMP
       - name: Native Windows workflow
-        if: success() || failure()
         run: flutter test --no-pub integration_test/windows_test.dart -d windows --reporter expanded "--dart-define=OCR_TEST_DIR=$env:RUNNER_TEMP/ocr"
       - name: Compile desktop application
         run: flutter build windows --release --no-pub

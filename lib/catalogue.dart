@@ -38,7 +38,9 @@ class ImportBatch {
         } else {
           final value = row[key];
           if (value is! String || value.trim().isEmpty || value.length > 512 ||
-              RegExp(r'[\x00-\x1f]').hasMatch(value)) fail(key);
+              RegExp(r'[\x00-\x1f]').hasMatch(value)) {
+            fail(key);
+          }
           row[key] = value.trim();
         }
       }
@@ -48,7 +50,9 @@ class ImportBatch {
       final String id = row['sokId'];
       if (!RegExp(r'^[0-9]{1,18}$').hasMatch(id) || !ids.add(id)) fail('sokId');
       if (row.containsKey('ean') &&
-          !RegExp(r'^(?:[0-9]{8}|[0-9]{12,14})$').hasMatch(row['ean'])) fail('ean');
+          !RegExp(r'^(?:[0-9]{8}|[0-9]{12,14})$').hasMatch(row['ean'])) {
+        fail('ean');
+      }
       if (!const ['KPL','KG','KGM'].contains(row['unit'] ?? 'KPL')) fail('unit');
       valid.add(row);
     }
