@@ -79,7 +79,8 @@ jobs:
           flutter config --jdk-dir "$env:JAVA_HOME"
           Add-Content android/gradle.properties "`nkotlin.incremental=false"
           Add-Content android/gradle.properties "ostoslistaPhoneTest=true"
-          flutter build apk --release --no-pub --build-name=0.1.0-test --build-number=${{ github.run_number }}
+          # Regenerate plugin registration for release mode, excluding dev plugins.
+          flutter build apk --release --build-name=0.1.0-test --build-number=${{ github.run_number }}
       - name: Verify APK signature, package and native libraries
         run: |
           $env:JAVA_HOME = $env:JAVA_HOME_21_X64
