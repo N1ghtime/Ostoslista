@@ -102,7 +102,7 @@ class _PickerState extends State<_Picker> {
         Row(children: [
           const Expanded(child: Text('Valitse kauppatuote',
               style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
-          const CloseButton(),
+          const CloseButton(key: Key('close-picker')),
         ]),
         TextField(key: const Key('catalogue-search'), controller: query,
           autofocus: true, onChanged: refresh,

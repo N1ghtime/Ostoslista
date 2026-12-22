@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,7 +16,10 @@ void main() {
     addTearDown(db.close);
     await tester.pumpWidget(MainApp(lists: db));
     await tester.pumpAndSettle();
-    const data = '{"version":1,"products":[{"sokId":"900000002","name":"A-Testi","pack":"1 l"}]}';
+    const fixtureDir = String.fromEnvironment('OCR_TEST_DIR');
+    final image = fixtureDir.isEmpty ? '' :
+        base64Encode(File('$fixtureDir/../fixture.png').readAsBytesSync());
+    final data = '{"version":1,"products":[{"sokId":"900000002","name":"A-Testi","pack":"1 l","imageRef":"data:image/png;base64,$image"}]}';
     final browse = find.text('Selaa tuoteluetteloa');
     await tester.ensureVisible(browse);
     for (final accept in [false, true]) {
@@ -28,6 +32,9 @@ void main() {
     }
     await tester.tap(browse);
     await tester.pumpAndSettle();
+    if (fixtureDir.isNotEmpty) {
+      expect(find.descendant(of: find.byType(ProductImage), matching: find.byType(Image)), findsWidgets);
+    }
     await tester.tap(find.text('A-Testi').last);
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Kasvata määrää'));
@@ -40,6 +47,13 @@ void main() {
 
     final change = find.byKey(const ValueKey('change-0'));
     await tester.ensureVisible(change);
+    await tester.tap(change);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Vähennä määrää'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('close-picker')));
+    await tester.pumpAndSettle();
+    expect(db.read(db.current).items.single.count, 2);
     await tester.tap(change);
     await tester.pumpAndSettle();
     final search = find.byKey(const Key('catalogue-search'));

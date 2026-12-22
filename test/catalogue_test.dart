@@ -22,7 +22,7 @@ void main() {
     expect(cat.search('TALVI hedelMÄ 500', 0, 20).single.name, 'PÄÄRYNÄ');
     expect(cat.search('900000002', 0, 20).single.name, 'A Päärynähillo');
     expect(cat.search('0012345678901', 1, 1), hasLength(1));
-    expect(cat.search('%', 0, 20), isEmpty);
+    expect(cat.search('%', 0, 20).single.name, 'Jauheliha');
     expect(cat.thumbnail('900000001'), [1,2,3]);
     expect(cat.thumbnail('900000002'), isNull);
   });
