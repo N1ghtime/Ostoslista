@@ -162,7 +162,19 @@ internal class Handwriting(private val assets: AssetManager) {
                 rects.map { box ->
                     val crop = Bitmap.createBitmap(image, box.left, box.top, box.width(), box.height())
                     val texts = try {
-                        listOf(read(session, crop, false), read(session, crop, true)).distinct()
+                        val results = mutableListOf(read(session, crop, false), read(session, crop, true))
+                        // Allow a separated quantity while stopping at an adjacent word.
+                        val next = rects.filter {
+                            it.left >= box.right && it.width() > it.height() * 1.5 &&
+                                abs(it.centerY() - box.centerY()) < box.height() * .6
+                        }.minOfOrNull { it.left } ?: image.width
+                        val end = min(next, box.right + box.height())
+                        if (box.width() > box.height() && end > box.right + 4) {
+                            val wide = Bitmap.createBitmap(image, box.left, box.top, end - box.left, box.height())
+                            results.add(read(session, wide, false))
+                            if (wide !== image) wide.recycle()
+                        }
+                        results.distinct()
                     } finally {
                         if (crop !== image) crop.recycle()
                     }

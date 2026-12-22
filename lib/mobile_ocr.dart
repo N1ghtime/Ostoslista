@@ -34,7 +34,7 @@ List<Map<String, dynamic>> mobileRows(Map<Object?, Object?> data) {
   for (final box in boxes) {
     final variants = (box['variants'] as List).cast<String>().where((s) =>
         _letters.allMatches(_clean(s).toLowerCase()).length >= 2).toList();
-    if (variants.isEmpty || _headers.contains(variants.first)) continue;
+    if (variants.isEmpty || variants.any(_headers.contains)) continue;
     final raw = variants.first;
     var quantity = variants.map((s) => _quantity.firstMatch(s)?[1]).nonNulls.firstOrNull;
     if (quantity == null) {
@@ -43,7 +43,9 @@ List<Map<String, dynamic>> mobileRows(Map<Object?, Object?> data) {
       for (final other in boxes) {
         final gap = (other['x'] as int) - (box['right'] as int);
         if (gap < -height * .3 || gap >= best ||
-            ((other['y'] as int) - (box['y'] as int)).abs() > height * .55) continue;
+            ((other['y'] as int) - (box['y'] as int)).abs() > height * .55) {
+          continue;
+        }
         final digits = (other['variants'] as List).cast<String>()
             .map((s) => RegExp(r'^(\d{1,3})\s*[xX×]?$').firstMatch(s)?[1]).nonNulls.firstOrNull;
         if (digits != null) {
@@ -55,7 +57,7 @@ List<Map<String, dynamic>> mobileRows(Map<Object?, Object?> data) {
     final names = variants.map((s) => _clean(s).toLowerCase()).toSet();
     final exact = names.intersection(words);
     final matches = exact.isNotEmpty ? exact : words.where((word) => names.any((s) =>
-        s.length >= 5 && (_fold(word) == _fold(s) || _oneEdit(word, s)))).toSet();
+        s.length >= 4 && (_fold(word) == _fold(s) || _oneEdit(word, s)))).toSet();
     final name = matches.length == 1 ? matches.single : _clean(raw);
     output.add({
       'raw': raw, 'variants': variants,

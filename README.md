@@ -2,7 +2,7 @@
 
 Finnish grocery list editor for Windows and Android. Create a list with the plus icon, rename it with the pencil, and switch between lists using the history icon. Changes are saved in SQLite under the app support directory.
 
-Attach a reference photo with **Valitse kuva** or take one on Android with **Ota kuva**. Tap the image to zoom. This version uses manual entry. Handwriting recognition is planned.
+Attach a reference photo with **Valitse kuva** or take one on Android with **Ota kuva**. Tap the image to zoom. Review locally recognized items before adding them. Manual entry remains available.
 
 Choose a product from the offline catalogue or enter a free-text item. Repeat a product to increase its piece count. Under **Siirry S-kauppaan**, review the items, then copy the link or open it. Only matched products transfer. Free-text items remain visible for manual shopping. Bananas are sold by piece in this example. Check availability and quantities before adding to the basket.
 
@@ -26,7 +26,22 @@ sample through the engine, then exercises the review UI with that sample.
 To add OCR to a local Windows build, run the script with -Destination
 pointing to the directory containing the application executable.
 Building requires Internet access. Recognition reads the image over stdin
-and returns JSON locally. Android currently supports manual entry only.
+and returns JSON locally. Android uses the on-device engine below.
+
+### Android handwriting recognition (8A)
+
+Choose a photo or take a picture. Tap **Tunnista tuotteet** to repeat
+recognition. The app detects lines and reads Latin text locally with ONNX
+Runtime, then checks Finnish vocabulary, quantity marks, saved spellings,
+preferences and groups. Correct the names and counts before confirming.
+A missing quantity defaults to one. Uncertain terms may be unchecked.
+The detector can miss faint text, merge columns or misread a number.
+Use a close, well-lit, straight photo. Only the rows you confirm are added.
+
+Run `python3 ocr/android_assets.py` before local Android builds. CI stages
+the same checksum-verified detector, recognizer, alphabet and dictionary.
+No network is needed for recognition after install. The Android emulator
+test uses synthetic text, not personal photos.
 
 The detector comes from [RapidOCR](https://github.com/RapidAI/RapidOCR)
 and recognition uses [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR)

@@ -1,4 +1,5 @@
 """Exercise an in-place update using only synthetic data on an emulator."""
+import io
 import re
 import subprocess
 import time
@@ -58,7 +59,7 @@ def tap(bounds):
 
 # Exercise the release build through the system photo picker.
 from PIL import Image, ImageDraw, ImageFont
-page = Image.new("RGB", (960, 480), "white")
+page = Image.new("RGB", (960, 480), (160, 240, 218))
 font = ImageFont.truetype("DejaVuSans.ttf", 62)
 ImageDraw.Draw(page).text((90, 160), "Banaani 3", fill="darkblue", font=font)
 page.save("list.png")
@@ -69,9 +70,22 @@ adb("shell", "wm", "size", "1400x2600")
 adb("shell", "wm", "density", "240")
 time.sleep(3)
 tap(find("Valitse kuva"))
-tap(find("icon_thumbnail", resource=True))
+# Android's Compose picker omits resource IDs. Locate the unique mint image.
+for attempt in range(12):
+    shot = Image.open(io.BytesIO(subprocess.check_output(["adb", "exec-out", "screencap", "-p"]))).convert("RGB")
+    points = [(x,y) for y in range(0,shot.height,12) for x in range(0,shot.width,12)
+              if all(abs(a-b) < 14 for a,b in zip(shot.getpixel((x,y)), (160,240,218)))]
+    if len(points) > 40:
+        x, y = points[len(points)//2]
+        tap((x,y,x,y))
+        break
+    time.sleep(2)
+else:
+    find("list.png")
+    tap(find("list.png"))
 find("Tarkista ehdotukset")
 find("Kuvasta luettu")
 find("banaani")
+find("3")
 find("Lisää listalle (1)")
 print("Release APK recognized synthetic shopping text on Android.")
