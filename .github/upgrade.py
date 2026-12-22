@@ -18,7 +18,7 @@ def launch():
     time.sleep(3)
 
 
-def find(label, resource=False):
+def find(label, exact=False):
     labels = []
     for _ in range(10):
         result = adb("shell", "uiautomator", "dump", "/sdcard/ui.xml")
@@ -29,10 +29,8 @@ def find(label, resource=False):
         labels = []
         for node in nodes.iter("node"):
             text = node.get("content-desc", "") + node.get("text", "")
-            if resource:
-                text = node.get("resource-id", "")
             labels.append(text)
-            if label in text:
+            if (text == label if exact else label in text):
                 return list(map(int, re.findall(r"\d+", node.get("bounds"))))
         time.sleep(1)
     raise RuntimeError(f"Missing {label} in {labels}")
@@ -69,7 +67,7 @@ adb("shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_
 adb("shell", "wm", "size", "1400x2600")
 adb("shell", "wm", "density", "240")
 time.sleep(3)
-tap(find("Valitse kuva"))
+tap(find("Valitse kuva", exact=True))
 # Android's Compose picker omits resource IDs. Locate the unique mint image.
 for attempt in range(12):
     shot = Image.open(io.BytesIO(subprocess.check_output(["adb", "exec-out", "screencap", "-p"]))).convert("RGB")
@@ -81,11 +79,10 @@ for attempt in range(12):
         break
     time.sleep(2)
 else:
-    find("list.png")
     tap(find("list.png"))
 find("Tarkista ehdotukset")
 find("Kuvasta luettu")
 find("banaani")
-find("3")
+find("3", exact=True)
 find("Lisää listalle (1)")
 print("Release APK recognized synthetic shopping text on Android.")
