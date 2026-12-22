@@ -8,6 +8,32 @@ ImportBatch batch(List<Object> rows) =>
     ImportBatch.parse(jsonEncode({'version':1,'products':rows}));
 
 void main() {
+  test('portable catalogue round trip keeps images and retired rows, excludes personal data', () {
+    final db = Lists(':memory:');
+    final target = Lists(':memory:');
+    addTearDown(db.close);
+    addTearDown(target.close);
+    db.rememberProduct('private term', products.first.id);
+    db.catalogue.apply(batch([
+      {...sample,'imageRef':'data:image/png;base64,AQID','brand':'Talvi','category':'Juomat'},
+      {...sample,'sokId':products.last.id,'active':false},
+      {...sample,'sokId':'900000002','unit':'KGM'},
+    ]));
+    final json = db.catalogue.exportJson();
+    expect(json, isNot(contains('private term')));
+    target.catalogue.apply(batch([{...sample,'sokId':'900000003'}]));
+    target.rememberProduct('oma', products.first.id);
+    target.catalogue.apply(ImportBatch.parse(json));
+    expect(target.catalogue.resolve(products.last.id), isNull);
+    expect(target.catalogue.resolve('900000002'), isNull);
+    expect(target.catalogue.resolve('900000003'), isNotNull);
+    expect(target.catalogue.thumbnail('900000001'), [1,2,3]);
+    expect(target.catalogue.search('talvi juomat', 0, 10).single.id, '900000001');
+    expect(target.preferred('oma'), products.first);
+    db.catalogue.apply(batch([{...sample,'sokId':'900000003'}]));
+    expect(target.catalogue.exportJson(), db.catalogue.exportJson());
+  });
+
   test('default catalogue resolves screenshot items by barcode and keeps overrides', () {
     final folder = Directory.systemTemp.createTempSync('defaults');
     addTearDown(() => folder.deleteSync(recursive: true));

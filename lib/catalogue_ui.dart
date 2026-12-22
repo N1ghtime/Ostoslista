@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
@@ -173,7 +174,7 @@ Future<bool> confirmImport(BuildContext context, Catalogue catalogue, String tex
   final batch = ImportBatch.parse(text);
   final updates = catalogue.existing(batch);
   final approved = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
-    title: const Text('Tuo tuoteluettelo'),
+    scrollable: true, title: const Text('Tuo tuoteluettelo'),
     content: Text('Uusia tuotteita ${batch.length - updates} · Päivitettäviä $updates. '
       'Sama SOK-tunnus korvaa tuotteen tiedot myös aiemmilla listoilla. '
       'Tuo vain luotettavia tietoja. Vain kappaletuotteet voi siirtää ostoslinkillä.'),
@@ -187,15 +188,60 @@ Future<bool> confirmImport(BuildContext context, Catalogue catalogue, String tex
   return true;
 }
 
-Future<bool> pickCatalogue(BuildContext context, Catalogue catalogue) async {
+const _files = MethodChannel('ostoslista/backups');
+const _jsonFiles = [XTypeGroup(label: 'JSON', extensions: ['json'])];
+
+Future<String?> _readFile() async {
+  final android = Platform.isAndroid;
+  final path = android
+      ? await _files.invokeMethod<String>('pickCatalogue')
+      : (await FileSelectorPlatform.instance.openFile(acceptedTypeGroups: _jsonFiles))?.path;
+  if (path == null) return null;
+  final file = File(path);
   try {
-    final file = await FileSelectorPlatform.instance.openFile(
-      acceptedTypeGroups: [const XTypeGroup(label: 'JSON', extensions: ['json'])]);
-    if (file == null) return false;
     if (await file.length() > 32 * 1024 * 1024) {
       throw const FormatException('Tiedosto on yli 32 Mt.');
     }
-    final text = await file.readAsString();
+    return await file.readAsString();
+  } finally {
+    if (android) await file.delete();
+  }
+}
+
+Future<String?> exportCatalogue(Catalogue catalogue) async {
+  final stamp = DateTime.now().millisecondsSinceEpoch;
+  final name = 'Tuoteluettelo-$stamp.json';
+  final android = Platform.isAndroid;
+  final String path;
+  if (android) {
+    final dir = await _files.invokeMethod<String>('directory');
+    path = '$dir/$name';
+  } else {
+    final target = await FileSelectorPlatform.instance.getSaveLocation(
+      acceptedTypeGroups: _jsonFiles, options: SaveDialogOptions(suggestedName: name));
+    if (target == null) return null;
+    path = target.path.toLowerCase().endsWith('.json') ? target.path : '${target.path}.json';
+  }
+  final text = catalogue.exportJson();
+  final file = File(path);
+  await file.create(exclusive: true);
+  try {
+    await file.writeAsString(text, flush: true);
+  } catch (_) {
+    await file.delete();
+    rethrow;
+  }
+  if (android) {
+    await _files.invokeMethod<void>('share', path);
+    return 'Tuoteluettelon jako avattu.';
+  }
+  return 'Tuoteluettelo tallennettu: $path';
+}
+
+Future<bool> pickCatalogue(BuildContext context, Catalogue catalogue) async {
+  try {
+    final text = await _readFile();
+    if (text == null) return false;
     if (!context.mounted) return false;
     return await confirmImport(context, catalogue, text);
   } catch (error) {

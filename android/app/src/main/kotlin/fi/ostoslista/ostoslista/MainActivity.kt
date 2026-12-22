@@ -10,6 +10,7 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 
 class MainActivity : FlutterActivity() {
+    private var catalogue = false
     private var pending: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -24,23 +25,24 @@ class MainActivity : FlutterActivity() {
                         "directory" -> result.success(folder.absolutePath)
                         "share" -> {
                             val file = File(call.arguments as String).canonicalFile
-                            require(file.parentFile == folder.canonicalFile && file.extension == "ostoslista")
+                            require(file.parentFile == folder.canonicalFile && file.extension in setOf("ostoslista", "json"))
                             val uri = FileProvider.getUriForFile(this, "$packageName.backups", file)
                             val send = Intent(Intent.ACTION_SEND).apply {
-                                type = "application/octet-stream"
+                                type = if (file.extension == "json") "application/json" else "application/octet-stream"
                                 putExtra(Intent.EXTRA_STREAM, uri)
                                 clipData = ClipData.newRawUri("Ostoslista", uri)
                                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             }
-                            startActivity(Intent.createChooser(send, "Jaa varmuuskopio"))
+                            startActivity(Intent.createChooser(send, "Jaa tiedosto"))
                             result.success(null)
                         }
-                        "pick" -> {
+                        "pick", "pickCatalogue" -> {
                             check(pending == null)
                             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                                 addCategory(Intent.CATEGORY_OPENABLE)
                                 type = "*/*"
                             }, 6012)
+                            catalogue = call.method == "pickCatalogue"
                             pending = result
                         }
                         else -> result.notImplemented()
@@ -64,6 +66,7 @@ class MainActivity : FlutterActivity() {
             result.success(null)
             return
         }
+        val maxMiB = if (catalogue) 32L else 512L
         Thread {
             var temp: File? = null
             try {
@@ -78,7 +81,7 @@ class MainActivity : FlutterActivity() {
                             val n = input.read(buffer)
                             if (n < 0) break
                             total += n
-                            require(total <= 512L * 1024 * 1024)
+                            require(total <= maxMiB * 1024 * 1024)
                             output.write(buffer, 0, n)
                         }
                     }

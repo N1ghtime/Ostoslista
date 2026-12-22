@@ -46,7 +46,17 @@ scan's count. A different OCR error may need a separate correction.
 Edit and remember again to replace it, or remove it in **Asetukset**.
 This does not assign a shop product, change old lists or train a model.
 
-### Offline catalogue (Windows)
+### Offline catalogue (Windows and Android)
+
+In Settings, **Vie tuoteluettelo (JSON)** saves a new Windows file.
+**Jaa tuoteluettelo** on Android opens the share sheet. Save the JSON
+on the other device before importing it. Export includes retired rows,
+weight units and embedded images, excluding shopping history and personal
+preferences. Share only data you have permission to redistribute.
+Version 1 accepts up to 100,000 rows and 32 MiB. A partial file updates
+only listed IDs. Supply complete rows for changed products and set active
+to false to retire one. Missing IDs and local preferences stay intact.
+
 
 Open **Asetukset → Tuo tuoteluettelo (JSON)**. Select a trusted UTF-8
 file and check the new and updated counts before confirming. Browse with

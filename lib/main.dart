@@ -210,7 +210,7 @@ class _EditorState extends State<Editor> {
               trailing: IconButton(tooltip: 'Unohda valinta', icon: const Icon(Icons.delete_outline),
                 onPressed: () => update(() => db.forgetProduct(pair.key))),
             ),
-          if (Platform.isWindows) ...[
+          if (Platform.isWindows || Platform.isAndroid) ...[
             ListTile(
               title: const Text('Tuo tuoteluettelo (JSON)'),
               subtitle: Text('${db.catalogue.count} aktiivista tuotetta'),
@@ -219,6 +219,25 @@ class _EditorState extends State<Editor> {
                 if (await pickCatalogue(ctx, db.catalogue) && ctx.mounted) {
                   Navigator.pop(ctx);
                   message('Tuoteluettelo päivitetty.');
+                }
+              },
+            ),
+            ListTile(
+              title: Text(Platform.isAndroid ? 'Jaa tuoteluettelo' : 'Vie tuoteluettelo (JSON)'),
+              subtitle: const Text('Kaikki tuotteet kuvineen. Ei henkilökohtaisia valintoja.'),
+              leading: const Icon(Icons.ios_share),
+              onTap: () async {
+                String? result;
+                try {
+                  result = await exportCatalogue(db.catalogue);
+                } on FormatException catch (error) {
+                  result = error.message;
+                } catch (_) {
+                  result = 'Vienti epäonnistui. Valitse uusi nimi ja tarkista levytila.';
+                }
+                if (result != null && ctx.mounted) {
+                  Navigator.pop(ctx);
+                  message(result);
                 }
               },
             ),

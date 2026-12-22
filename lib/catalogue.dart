@@ -186,6 +186,27 @@ class Catalogue {
     return batch._rows.where((r) => ids.contains(r['sokId'])).length;
   }
 
+  // The same versioned schema supports full exports and partial updates.
+  String exportJson() {
+    final rows = <Map<String, Object?>>[];
+    var bytes = 0;
+    for (final row in _db.select('SELECT * FROM products ORDER BY sok_id')) {
+      final item = <String, Object?>{
+        'sokId': row['sok_id'], 'name': row['name'], 'pack': row['pack'],
+        'unit': row['unit'], 'active': row['active'] == 1,
+        for (final key in ['ean', 'brand', 'category'])
+          if (row[key] != null) key: row[key],
+        if (row['image_ref'] != null) 'imageRef': row['image_ref'],
+      };
+      bytes += utf8.encode(jsonEncode(item)).length + 1;
+      if (rows.length >= 100000 || bytes + 26 > 32 * 1024 * 1024) {
+        throw const FormatException('Tuoteluettelo ylittää tuontirajan (32 Mt tai 100 000 tuotetta).');
+      }
+      rows.add(item);
+    }
+    return jsonEncode({'version': 1, 'products': rows});
+  }
+
   void apply(ImportBatch batch) {
     _db.execute('BEGIN IMMEDIATE');
     try {
