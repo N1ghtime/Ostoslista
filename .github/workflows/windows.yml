@@ -281,4 +281,7 @@ jobs:
           adb shell wm size 1080x2200
           adb shell wm density 360
           python3 -m pip install Pillow
-          python3 .github/upgrade.py
+          python3 .github/upgrade.py || {
+            adb logcat -d -s OstoslistaOCR:E flutter:I onnxruntime:W | tail -80
+            exit 1
+          }

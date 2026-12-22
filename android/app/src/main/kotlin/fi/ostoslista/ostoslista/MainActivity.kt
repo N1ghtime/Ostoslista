@@ -28,6 +28,7 @@ class MainActivity : FlutterActivity() {
                         runOnUiThread {
                             scanning = false
                             outcome.fold({ result.success(it) }, {
+                                android.util.Log.e("OstoslistaOCR", "Offline inference failed", it)
                                 result.error("scan", it.javaClass.simpleName, null)
                             })
                         }

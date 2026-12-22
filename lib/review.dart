@@ -260,6 +260,7 @@ class _ReviewState extends State<Review> {
       future: widget.results,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
+          debugPrint('OstoslistaOCR: ${snapshot.error.runtimeType}');
           return const Center(child: Text('Tunnistus epäonnistui. Tarkista asennus tai lisää tuotteet käsin.'));
         }
         final rows = snapshot.data;
