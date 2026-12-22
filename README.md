@@ -229,3 +229,20 @@ caches follow build configuration and dependency versions, and the bundled
 OCR environment follows the OCR sources. Restored OCR still runs smoke
 tests and recreates the integration fixture. Signing keys are excluded from
 the cache. A new feature branch may start cold until main has matching caches.
+
+#### 7B benchmark
+
+Seconds from job start to completion on GitHub runners, excluding queue
+time. Windows and Android run concurrently. Compare the longer job for
+full delivery time. The first cold run preceded a Pub cache path fix.
+
+| Run | Windows | Android |
+| --- | ---: | ---: |
+| [7A baseline](https://github.com/N1ghtime/Ostoslista/actions/runs/51154293548) | 491 | 475 |
+| [7B cold](https://github.com/N1ghtime/Ostoslista/actions/runs/51160104284/attempts/1) | 321 | 330 |
+| [7B warm except Pub](https://github.com/N1ghtime/Ostoslista/actions/runs/51162416671/attempts/1) | 252 | 219 |
+| [7B all five cache hits](https://github.com/N1ghtime/Ostoslista/actions/runs/51162416671/attempts/2) | 208 | 256 |
+
+Repeat a package run with **Re-run all jobs** and check for cache hits in
+both logs. Include post-job cache saves in timings. Runner speed varies and
+the Android host OS changed, so these numbers measure the whole workflow.

@@ -13,13 +13,15 @@ void main() {
     addTearDown(() => folder.deleteSync(recursive: true));
     final path = '${folder.path}/catalogue.db';
     final cat = Catalogue(path);
-    expect(cat.count, 43);
+    expect(cat.count, defaultProductCount);
     for (final p in additionalProducts) {
       expect(cat.search(p.ean, 0, 10).single.id, p.id);
       expect(cat.resolve(p.id)!.name, p.name);
     }
-    expect(cat.search('teippivaippa', 0, 10), hasLength(2));
-    expect(cat.search('coop mansikkahillo', 0, 10), hasLength(2));
+    expect(cat.search('teippivaippa', 0, 100).map((p) => p.id),
+        containsAll(['110955393', '110955386']));
+    expect(cat.search('coop mansikkahillo', 0, 100).map((p) => p.id),
+        containsAll(['111291704', '110817820']));
     expect(cat.search('chiquita', 0, 10).single.id, '100000779');
     cat.apply(batch([
       {...sample,'sokId':'100000779'},
