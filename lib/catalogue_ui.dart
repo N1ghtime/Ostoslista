@@ -26,12 +26,13 @@ class ProductImage extends StatelessWidget {
 }
 
 Future<Choice?> chooseProduct(BuildContext context, Catalogue catalogue,
-    {String term = '', Product? current, Product? preferred, int count = 1, bool editing = false}) =>
+    {String term = '', Product? current, Product? preferred, int count = 1, bool editing = false, bool allowRemember = true}) =>
     showDialog<Choice>(context: context, builder: (_) =>
-      _Picker(catalogue, term, current, count, preferred, editing));
+      _Picker(catalogue, term, current, count, preferred, editing, allowRemember));
 
 class _Picker extends StatefulWidget {
-  const _Picker(this.catalogue, this.term, this.current, this.count, this.preferred, this.editing);
+  const _Picker(this.catalogue, this.term, this.current, this.count, this.preferred, this.editing, this.allowRemember);
+  final bool allowRemember;
   final Product? preferred;
   final bool editing;
   final Catalogue catalogue;
@@ -137,7 +138,7 @@ class _PickerState extends State<_Picker> {
         const Divider(),
         if (selected != null)
           Text('${selected!.name} · ${selected!.pack}', maxLines: 2, overflow: TextOverflow.ellipsis),
-        if (selected != null && !widget.editing)
+        if (selected != null && !widget.editing && widget.allowRemember)
           CheckboxListTile(
             dense: true,
             title: const Text('Muista valinta'),

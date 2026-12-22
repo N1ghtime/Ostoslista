@@ -11,6 +11,40 @@ import 'package:ostoslista/review.dart';
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
+  testWidgets('create a group and edit only its shopping list copy', (tester) async {
+    final db = Lists(':memory:');
+    addTearDown(db.close);
+    await tester.pumpWidget(MainApp(lists: db));
+    await tester.pumpAndSettle();
+    Future<void> tap(Finder target) async {
+      await tester.ensureVisible(target);
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.text('Omat ryhmät'));
+    await tap(find.text('Luo ryhmä'));
+    await tap(find.text('⭐'));
+    await tester.enterText(find.byKey(const Key('group-name')), 'Testiryhmä');
+    await tester.pumpAndSettle();
+    await tap(find.text('Lisää valikoimasta'));
+    await tap(find.text('Banaani').last);
+    await tap(find.byTooltip('Kasvata määrää'));
+    await tap(find.text('Vahvista valinta'));
+    await tap(find.text('Tallenna ryhmäpohja'));
+    expect(db.templates.values.single.icon, '⭐');
+    await tap(find.text('Lisää listalle'));
+    await tap(find.byTooltip('Lisää ryhmiä'));
+    expect(db.groups(db.current).single.totals.single.count, 4);
+    await tap(find.byTooltip('Muokkaa listan ryhmää'));
+    await tap(find.byTooltip('Lisää ryhmän tuotetta'));
+    await tap(find.text('Tallenna listalle'));
+    expect(db.groups(db.current).single.totals.single.count, 6);
+    expect(db.templates.values.single.parts.single.count, 2);
+    await tap(find.text('Siirry S-kauppaan'));
+    expect(find.textContaining('6 × Banaani'), findsOneWidget);
+  });
+
   testWidgets('preview, cancel, import and select an offline product', (tester) async {
     final db = Lists(':memory:');
     addTearDown(db.close);

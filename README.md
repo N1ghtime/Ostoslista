@@ -113,3 +113,19 @@ preferred product or use **Unohda valinta**. These changes apply to
 future matches. Inactive, missing or weight-only products are left
 unlinked until a usable product is available. Preferences stay in
 the personal SQLite database, separate from the product catalogue.
+
+
+### Reusable shopping groups
+
+Use **Omat ryhmät → Luo ryhmä**. Choose an icon and name, then add catalogue
+items or personal notes. Set quantities per batch and save. **Lisää listalle**
+inserts a separate copy. Use the group minus and plus buttons to change
+its multiplier, or the pencil on the list to change that copy's contents.
+The editor shows per-batch quantities and totals for multiple batches.
+Tap a product to replace it. Closing the editor discards pending edits.
+
+The library pencil edits the template for future copies. Deleting a
+template leaves existing copies intact. Checkout combines identical SOK
+IDs across standalone items and groups, shows unlinked items separately
+and blocks totals above 999. Groups and templates stay in the local user
+database. No catalogue download or account sign-in is required.

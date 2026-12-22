@@ -32,6 +32,50 @@ Uri shoppingLink(Iterable<Entry> items, [Catalogue? catalogue]){
  return Uri.parse('https://www.s-kaupat.fi/ostoskoriin/${Uri.encodeComponent(payload)}?title=Ostoslista');
 }
 
+class ShoppingGroup {
+  final String icon;
+  final String name;
+  final List<Entry> parts;
+  final int batches;
+
+  ShoppingGroup(this.icon, this.name, Iterable<Entry> entries, [this.batches = 1])
+      : parts = List.unmodifiable(entries) {
+    if (name.trim().isEmpty || parts.isEmpty || batches < 1 || batches > 999 ||
+        parts.any((e) => e.count < 1 || e.count * batches > 999)) {
+      throw ArgumentError('Invalid group');
+    }
+  }
+
+  ShoppingGroup multiply(int n) => ShoppingGroup(icon, name, parts, n);
+  List<Entry> get totals => [
+    for (final e in parts) Entry(e.name, e.count * batches, e.id),
+  ];
+  Map<String, dynamic> toJson() => {
+    'icon': icon, 'name': name, 'parts': parts, 'batches': batches,
+  };
+  factory ShoppingGroup.fromJson(Map<String, dynamic> data) => ShoppingGroup(
+      data['icon'], data['name'],
+      (data['parts'] as List).map((e) => Entry.fromJson(e)), data['batches']);
+}
+
+// Merge only for checkout. Each list section remains independently editable.
+List<Entry> checkoutItems(List<Entry> items, List<ShoppingGroup> groups) {
+  final result = <Entry>[];
+  final indices = <String,int>{};
+  for (final entry in [...items, for (final group in groups) ...group.totals]) {
+    final key = entry.id;
+    final index = indices[key];
+    if (key == null || index == null) {
+      if (key != null) indices[key] = result.length;
+      result.add(entry);
+    } else {
+      final old = result[index];
+      result[index] = Entry(old.name, old.count + entry.count, key);
+    }
+  }
+  return result;
+}
+
 class Lists {
  final Database db;
  final Catalogue catalogue;
@@ -41,8 +85,44 @@ class Lists {
  db.execute('CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)');
  db.execute('CREATE TABLE IF NOT EXISTS spellings(source TEXT PRIMARY KEY, replacement TEXT NOT NULL)');
  db.execute('CREATE TABLE IF NOT EXISTS preferences(term TEXT PRIMARY KEY, sok_id TEXT NOT NULL)');
+ db.execute('CREATE TABLE IF NOT EXISTS group_templates(id INTEGER PRIMARY KEY, body TEXT NOT NULL)');
+ db.execute('CREATE TABLE IF NOT EXISTS list_groups(list_id INTEGER PRIMARY KEY REFERENCES lists(id) ON DELETE CASCADE, body TEXT NOT NULL)');
  if(all.isEmpty) create('Ostoslista');
  }
+ Map<int,ShoppingGroup> get templates => {
+   for (final row in db.select('SELECT * FROM group_templates ORDER BY id'))
+     row['id'] as int: ShoppingGroup.fromJson(jsonDecode(row['body'])),
+ };
+
+ void saveTemplate(ShoppingGroup group, [int? key]) {
+   final body = jsonEncode(group.multiply(1));
+   if (key == null) {
+     db.execute('INSERT INTO group_templates(body) VALUES(?)', [body]);
+   } else {
+     db.execute('UPDATE group_templates SET body=? WHERE id=?', [body,key]);
+   }
+ }
+
+ void deleteTemplate(int key) => db.execute('DELETE FROM group_templates WHERE id=?', [key]);
+
+ List<ShoppingGroup> groups(int id) {
+   final row = db.select('SELECT body FROM list_groups WHERE list_id=?', [id]).firstOrNull;
+   if (row == null) return [];
+   return (jsonDecode(row['body']) as List).map((e) => ShoppingGroup.fromJson(e)).toList();
+ }
+
+ void saveGroups(int id, List<ShoppingGroup> groups) {
+   db.execute('BEGIN');
+   try {
+     db.execute('INSERT OR REPLACE INTO list_groups VALUES(?,?)', [id,jsonEncode(groups)]);
+     db.execute('UPDATE lists SET updated=? WHERE id=?', [now,id]);
+     db.execute('COMMIT');
+   } catch (_) {
+     db.execute('ROLLBACK');
+     rethrow;
+   }
+ }
+
  Map<String,String> get spellings => {
    for (final row in db.select('SELECT * FROM spellings ORDER BY source'))
      row['source'] as String: row['replacement'] as String,

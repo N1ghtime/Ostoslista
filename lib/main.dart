@@ -6,6 +6,7 @@ import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'lists.dart';
+import 'groups.dart';
 import 'catalogue_ui.dart';
 import 'review.dart';
 
@@ -50,6 +51,7 @@ class _EditorState extends State<Editor> {
   late int id;
   late String title;
   late List<Entry> items;
+  late List<ShoppingGroup> groups;
   Uint8List? photo;
   final input = TextEditingController();
   Lists get db => widget.db;
@@ -74,6 +76,7 @@ class _EditorState extends State<Editor> {
     id = next;
     title = data.title;
     items = data.items;
+    groups = db.groups(next);
     photo = data.photo;
     input.clear();
   }
@@ -298,8 +301,13 @@ class _EditorState extends State<Editor> {
   }
 
   Future<void> review() async {
-    final matched = items.where((e) => db.catalogue.resolve(e.id) != null).toList();
-    final missing = items.where((e) => db.catalogue.resolve(e.id) == null).toList();
+    final combined = checkoutItems(items, groups);
+    if (combined.any((e) => e.count > 999)) {
+      message('Yhdistetty tuotemäärä ylittää 999 kappaletta. Pienennä määriä.');
+      return;
+    }
+    final matched = combined.where((e) => db.catalogue.resolve(e.id) != null).toList();
+    final missing = combined.where((e) => db.catalogue.resolve(e.id) == null).toList();
     final url = matched.isEmpty ? null : shoppingLink(matched, db.catalogue);
     final open = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
       title: const Text('Tarkista ostoslista'),
@@ -451,8 +459,54 @@ class _EditorState extends State<Editor> {
     );
   }
 
+  void saveGroups(List<ShoppingGroup> next) {
+    try {
+      db.saveGroups(id, next);
+      setState(() => groups = next);
+    } catch (_) {
+      message('Ryhmien tallennus epäonnistui.');
+    }
+  }
+
+  Future<void> openGroups() async {
+    final target = id;
+    final group = await groupLibrary(context, db);
+    if (mounted && target == id && group != null) saveGroups([...groups, group]);
+  }
+
+  Widget groupCard(int i) {
+    final group = groups[i];
+    void multiply(int n) => saveGroups([...groups]..[i] = group.multiply(n));
+    return Card(child: ExpansionTile(
+      initiallyExpanded: true,
+      title: Text('${group.icon}  ${group.name}'),
+      subtitle: Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
+        IconButton(tooltip: 'Vähennä ryhmiä', icon: const Icon(Icons.remove),
+          onPressed: group.batches == 1 ? null : () => multiply(group.batches - 1)),
+        Text('${group.batches} ×'),
+        IconButton(tooltip: 'Lisää ryhmiä', icon: const Icon(Icons.add),
+          onPressed: group.parts.any((e) => (group.batches + 1) * e.count > 999)
+              ? null : () => multiply(group.batches + 1)),
+        IconButton(tooltip: 'Muokkaa listan ryhmää', icon: const Icon(Icons.edit_outlined),
+          onPressed: () async {
+            final target = id;
+            final changed = await editGroup(context, db, initial: group, copy: true);
+            if (mounted && target == id && changed != null) saveGroups([...groups]..[i] = changed);
+          }),
+        IconButton(tooltip: 'Poista ryhmä listalta', icon: const Icon(Icons.close),
+          onPressed: () => saveGroups([...groups]..removeAt(i))),
+      ]),
+      children: [
+        for (final entry in group.totals)
+          ListTile(dense: true, title: Text(db.catalogue.resolve(entry.id)?.name ?? entry.name),
+            subtitle: Text(db.catalogue.resolve(entry.id)?.pack ?? 'Vain omalla listalla'),
+            trailing: Text('${entry.count} kpl')),
+      ],
+    ));
+  }
+
   Widget editor() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-    section('Tuotteet (${items.length})'),
+    section('Tuotteet (${checkoutItems(items, groups).length})'),
     TextField(
       controller: input, onSubmitted: submit, maxLength: 80,
       decoration: InputDecoration(
@@ -462,8 +516,11 @@ class _EditorState extends State<Editor> {
       ),
     ),
     const Padding(padding: EdgeInsets.symmetric(vertical: 10), child: Text('Omat tuotteet eivät siirry S-kauppoihin.')),
+    OutlinedButton.icon(onPressed: openGroups, icon: const Icon(Icons.restaurant_menu),
+      label: const Text('Omat ryhmät')),
+    for (var i = 0; i < groups.length; i++) groupCard(i),
     for (var i = 0; i < items.length; i++) line(i),
-    if (items.isEmpty) OutlinedButton.icon(
+    if (items.isEmpty && groups.isEmpty) OutlinedButton.icon(
       onPressed: () => save([for (final p in products) Entry.product(p, p.name == 'Tomaattimurska' ? 2 : 1)]),
       icon: const Icon(Icons.playlist_add), label: const Text('Lisää viisi esimerkkituotetta'),
     ),
@@ -504,7 +561,7 @@ class _EditorState extends State<Editor> {
       bottomNavigationBar: SafeArea(child: Padding(padding: const EdgeInsets.all(12),
         child: Center(heightFactor: 1, child: FilledButton.icon(
           style: FilledButton.styleFrom(minimumSize: const Size(260, 50)),
-          onPressed: items.isEmpty ? null : review, icon: const Icon(Icons.shopping_basket_outlined),
+          onPressed: items.isEmpty && groups.isEmpty ? null : review, icon: const Icon(Icons.shopping_basket_outlined),
           label: const Text('Siirry S-kauppaan'),
         )),
       )),
