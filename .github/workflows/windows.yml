@@ -37,11 +37,14 @@ jobs:
         run: |
           # Fall back to full integration coverage for PRs, new branches and multi-commit pushes.
           $native = 'true'
-          if ($env:PACKAGE -ne 'true' -and $env:FORCE -ne 'true' -and $env:BEFORE -match '^[a-f0-9]{40}$' -and
-              $env:BEFORE -ne ('0' * 40) -and (git rev-parse HEAD^) -eq $env:BEFORE) {
-            $paths = git diff --name-only $env:BEFORE HEAD
-            if (!$LASTEXITCODE -and $paths -and !($paths -notmatch '^(test/|docs/|README\.md$)')) { $native = 'false' }
+          if ($env:PACKAGE -ne 'true' -and $env:FORCE -ne 'true' -and
+              $env:BEFORE -and $env:BEFORE -eq (git log -1 --format=%P HEAD)) {
+            $paths = @(git diff --name-only --no-renames HEAD~1 HEAD)
+            if (!$LASTEXITCODE -and $paths.Count -gt 0 -and !($paths -notmatch '^(test/|docs/|README\.md$)')) {
+              $native = 'false'
+            }
           }
+          Write-Host "Native Windows tests required: $native"
           "native=$native" >> $env:GITHUB_OUTPUT
       - name: Set Windows package directory
         run: '"PUB_CACHE=$env:RUNNER_TEMP/pub-win" >> $env:GITHUB_ENV'
