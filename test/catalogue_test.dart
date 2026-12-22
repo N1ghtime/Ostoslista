@@ -49,9 +49,11 @@ void main() {
     expect(cat.search('TALVI hedelMÄ 500', 0, 20).single.name, 'PÄÄRYNÄ');
     expect(cat.search('900000002', 0, 20).single.name, 'A Päärynähillo');
     expect(cat.search('0012345678901', 1, 1), hasLength(1));
-    final percentages = cat.search('%', 0, 20);
-    expect(percentages.map((p) => p.name), contains('Jauheliha'));
-    expect(percentages.every((p) => p.name.contains('%') || p.pack.contains('%')), isTrue);
+    cat.apply(batch([
+      {...sample,'sokId':'900000005','name':'Testirasva','pack':'20 %'},
+      {...sample,'sokId':'900000006','name':'Testirasva','pack':'200 g'},
+    ]));
+    expect(cat.search('Testirasva %', 0, 20).single.id, '900000005');
     expect(cat.thumbnail('900000001'), [1,2,3]);
     expect(cat.thumbnail('900000002'), isNull);
   });
