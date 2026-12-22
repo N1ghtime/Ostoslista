@@ -205,3 +205,27 @@ instructions above. Cancel the preview on B once to check nothing changes.
 Repeat and merge, then check both groups after restarting. Change a quantity
 on B's template and import again to check the conflict choice. Test replacement
 only with disposable data and check that the dated recovery copy restores B.
+
+### Continuous integration (7B)
+
+Push feature work to `feature/**`. All runs resolve the lockfile, analyze
+the app and run database, link and widget tests on Windows. The desktop job
+continues with OCR smoke tests and native Windows integration tests unless
+the push contains a single commit changing only `test/`, `docs/` or
+`README.md`. A new branch or uncertain diff gets full integration coverage.
+
+- Add `[integration]` to the tip commit message to force native checks.
+- Add `[package]` to the tip commit message to build both the Windows ZIP
+  and signed Android test APK. Use this for completed chunks and phone tests.
+- Pull requests to main also compile and verify Android. Pushes to main
+  build both packages. Manual runs can request packages once the workflow
+  is on the default branch. Main always builds both.
+- A newer run on the same ref cancels obsolete work. Check individual job
+  results as they arrive. A failed Windows test can be fixed immediately.
+
+Windows uses the checksum-verified SDK archive. Linux reuses its extracted
+Flutter SDK for Android. Pub caches follow the platform and lockfile, Gradle
+caches follow build configuration and dependency versions, and the bundled
+OCR environment follows the OCR sources. Restored OCR still runs smoke
+tests and recreates the integration fixture. Signing keys are excluded from
+the cache. A new feature branch may start cold until main has matching caches.

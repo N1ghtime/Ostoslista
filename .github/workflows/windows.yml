@@ -23,7 +23,6 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 30
     env:
-      PUB_CACHE: ${{ github.workspace }}/../pub-win
       PACKAGE: ${{ github.ref == 'refs/heads/main' || inputs.package || contains(github.event.head_commit.message, '[package]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -44,10 +43,12 @@ jobs:
             if (!$LASTEXITCODE -and $paths -and !($paths -notmatch '^(test/|docs/|README\.md$)')) { $native = 'false' }
           }
           "native=$native" >> $env:GITHUB_OUTPUT
+      - name: Set Windows package directory
+        run: '"PUB_CACHE=$env:RUNNER_TEMP/pub-win" >> $env:GITHUB_ENV'
       - name: Cache Windows packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
-          path: ${{ env.PUB_CACHE }}
+          path: ${{ runner.temp }}/pub-win
           key: pub-win-3.50.3-${{ hashFiles('pubspec.lock') }}
       - name: Install Flutter 3.50.3
         run: |
@@ -100,8 +101,6 @@ jobs:
     if: github.ref == 'refs/heads/main' || inputs.package || contains(github.event.head_commit.message, '[package]') || github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    env:
-      PUB_CACHE: ${{ github.workspace }}/../pub-android
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -120,10 +119,12 @@ jobs:
             tar -xf "$RUNNER_TEMP/sdk.tar.xz" -C "$RUNNER_TEMP"
           fi
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Set Android package directory
+        run: echo "PUB_CACHE=$RUNNER_TEMP/pub-android" >> "$GITHUB_ENV"
       - name: Cache Android packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
-          path: ${{ env.PUB_CACHE }}
+          path: ${{ runner.temp }}/pub-android
           key: pub-linux-3.50.3-${{ hashFiles('pubspec.lock') }}
       - name: Cache Gradle dependencies and build results
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
