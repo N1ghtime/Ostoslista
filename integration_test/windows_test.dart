@@ -30,7 +30,32 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('A-Testi').last);
     await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Kasvata määrää'));
+    await tester.pumpAndSettle();
+    expect(db.read(db.current).items, isEmpty);
+    await tester.tap(find.text('Vahvista valinta'));
+    await tester.pumpAndSettle();
     expect(db.read(db.current).items.single.id, '900000002');
+    expect(db.read(db.current).items.single.count, 2);
+
+    final change = find.byKey(const ValueKey('change-0'));
+    await tester.ensureVisible(change);
+    await tester.tap(change);
+    await tester.pumpAndSettle();
+    final search = find.byKey(const Key('catalogue-search'));
+    final field = find.descendant(of: search, matching: find.byType(EditableText));
+    expect(tester.widget<EditableText>(field).controller.text, 'A-Testi');
+    await tester.enterText(search, 'myLLyn');
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Makaroni').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Vahvista valinta'));
+    await tester.pumpAndSettle();
+    final saved = db.read(db.current).items.single;
+    expect(saved.name, 'A-Testi');
+    expect(saved.id, '100000646');
+    expect(saved.count, 2);
   });
 
   const dir = String.fromEnvironment('OCR_TEST_DIR');

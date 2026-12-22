@@ -102,6 +102,10 @@ class _EditorState extends State<Editor> {
     if (index < 0) {
       save([...items, row]);
     } else {
+      if (items[index].count + row.count > 999) {
+        message('Yhteismäärä ylittää 999 kappaletta.');
+        return;
+      }
       quantity(index, items[index].count + row.count);
     }
   }
@@ -348,11 +352,12 @@ class _EditorState extends State<Editor> {
     OutlinedButton(onPressed: () async {
       final target = id;
       final product = await chooseProduct(context, db.catalogue);
-      if (mounted && target == id && product != null) add(Entry.product(product));
+      if (mounted && target == id && product != null) add(Entry.product(product.product, product.count));
     }, child: const Text('Selaa tuoteluetteloa')),
     for (final p in db.catalogue.page(0, 5)) Card(
       margin: const EdgeInsets.symmetric(vertical: 3), elevation: 0, color: Colors.white,
       child: ListTile(
+        leading: ProductImage(db.catalogue, p),
         title: Text(p.name), subtitle: Text(p.pack), trailing: const Icon(Icons.add_circle_outline, color: pine),
         onTap: () => add(Entry.product(p)),
       ),
@@ -366,6 +371,27 @@ class _EditorState extends State<Editor> {
     input.clear();
   }
 
+  Future<void> replaceProduct(int i) async {
+    final target = id;
+    final old = items[i];
+    final choice = await chooseProduct(context, db.catalogue,
+        term: old.name, current: db.catalogue.resolve(old.id), count: old.count);
+    if (!mounted || target != id || choice == null || i >= items.length || items[i] != old) return;
+    final next = [...items]..removeAt(i);
+    final index = next.indexWhere((e) => e.id == choice.product.id);
+    if (index < 0) {
+      next.insert(i, Entry(old.name, choice.count, choice.product.id));
+    } else {
+      final total = next[index].count + choice.count;
+      if (total > 999) {
+        message('Yhteismäärä ylittää 999 kappaletta.');
+        return;
+      }
+      next[index] = Entry(next[index].name, total, choice.product.id);
+    }
+    save(next);
+  }
+
   Widget line(int i) {
     final entry = items[i];
     final p = db.catalogue.resolve(entry.id);
@@ -375,11 +401,16 @@ class _EditorState extends State<Editor> {
       padding: const EdgeInsets.fromLTRB(14, 8, 4, 8),
       decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
       child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, children: [
-        SizedBox(width: 184, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        InkWell(key: ValueKey('change-$i'), onTap: () => replaceProduct(i),
+          child: SizedBox(width: 190, child: Row(children: [
+            if (p != null) ...[ProductImage(db.catalogue, p), const SizedBox(width: 6)],
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(p?.name ?? entry.name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
           if (p == null) const Text('Vain omalla listalla', style: TextStyle(color: Color(0xff994019)))
           else if (showPacks) Text(p.pack, style: const TextStyle(color: pine)),
+          const Text('Valitse tuote ›', style: TextStyle(color: pine, fontSize: 12)),
         ])),
+          ]))),
         Row(mainAxisSize: MainAxisSize.min, children: [
           if (p == null) IconButton(tooltip: 'Muokkaa tuotetta', icon: const Icon(Icons.edit_outlined), onPressed: () async {
             final name = await ask('Muokkaa tuotetta', entry.name);

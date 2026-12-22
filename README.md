@@ -66,8 +66,8 @@ Example using an existing starter item:
 
 Required fields are sokId (1–18 decimal digits as text), name and pack.
 Optional fields are ean (8, 12, 13 or 14 digits), brand, category,
-imageRef (metadata only), unit (KPL by default, KG or KGM for weight)
-and active (default true). Strings are trimmed and limited to 512 characters.
+imageRef (optional inline thumbnail), unit (KPL by default, KG or KGM for weight)
+and active (default true). Strings are trimmed and limited to 512 characters except imageRef (131072).
 Use verified SOK IDs. No online verification or image downloads occur.
 Only active KPL records are selectable and transferable.
 
@@ -78,3 +78,18 @@ Use active=false to retire a record. Existing lists keep their saved name
 and quantity and use current catalogue details when linked. The separate
 catalogue.db beside ostoslista.sqlite starts with five demonstration
 products. No full retailer dataset or live pricing is bundled.
+
+### Product picker
+
+Click a list item's name or image, **Selaa tuoteluetteloa**, or the product
+button in photo review. Refine the original term, pick an alternative,
+adjust 1–999 pieces and use **Vahvista valinta**. Closing discards the
+pending selection. Replacing with an existing product adds the quantities.
+Search covers name, pack, category, brand, EAN and SOK ID. All typed words
+must match. Clear the query to browse the catalogue.
+
+For offline pictures, set imageRef to a data URI such as
+`data:image/webp;base64,` followed by the base64-encoded thumbnail.
+Use small PNG, JPEG or WebP images you have permission to use.
+Missing, unsupported or invalid images show an icon. External URLs
+and file paths are never fetched. No retailer images or prices are bundled.

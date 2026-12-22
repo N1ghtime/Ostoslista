@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:sqlite3/sqlite3.dart';
 
 typedef Product = ({String name,String pack,String id});
@@ -37,7 +38,7 @@ class ImportBatch {
           if (row[key] is! bool) fail(key);
         } else {
           final value = row[key];
-          if (value is! String || value.trim().isEmpty || value.length > 512 ||
+          if (value is! String || value.trim().isEmpty || value.length > (key == 'imageRef' ? 131072 : 512) ||
               RegExp(r'[\x00-\x1f]').hasMatch(value)) {
             fail(key);
           }
@@ -82,13 +83,46 @@ class Catalogue {
   Product? resolve(String? id) {
     if (id == null) return null;
     final row = _db.select(
-        "SELECT * FROM products WHERE sok_id=? AND active=1 AND unit='KPL'", [id]).firstOrNull;
+        "SELECT sok_id,name,pack FROM products WHERE sok_id=? AND active=1 AND unit='KPL'", [id]).firstOrNull;
     return row == null ? null : _product(row);
   }
 
   List<Product> page(int offset, int limit) => _db.select(
-      "SELECT * FROM products WHERE active=1 AND unit='KPL' ORDER BY name,sok_id LIMIT ? OFFSET ?",
+      "SELECT sok_id,name,pack FROM products WHERE active=1 AND unit='KPL' ORDER BY name,sok_id LIMIT ? OFFSET ?",
       [limit,offset]).map(_product).toList();
+
+  Uint8List? thumbnail(String id) {
+    final row = _db.select('SELECT image_ref FROM products WHERE sok_id=?', [id]).firstOrNull;
+    final ref = row?['image_ref'] as String?;
+    if (ref == null || !RegExp(r'^data:image/(png|jpeg|webp);base64,').hasMatch(ref)) {
+      return null;
+    }
+    try {
+      return base64Decode(ref.substring(ref.indexOf(',') + 1));
+    } on FormatException {
+      return null;
+    }
+  }
+
+  List<Product> search(String query, int offset, int limit) {
+    final term = query.toLowerCase().trim();
+    if (term.isEmpty) return page(offset, limit);
+    final words = term.split(RegExp(r'\s+')).toSet().toList();
+    // SQLite's built-in lower() only folds ASCII.
+    const name = "lower(replace(replace(replace(name,'Ä','ä'),'Ö','ö'),'Å','å'))";
+    final filter = List.filled(words.length, 'instr(haystack, ?) > 0').join(' AND ');
+    return _db.select('''
+      SELECT sok_id,name,pack FROM (
+        SELECT sok_id,name,pack,$name AS title,
+          lower(replace(replace(replace(
+            name || ' ' || pack || ' ' || coalesce(brand,'') || ' ' ||
+            coalesce(category,'') || ' ' || coalesce(ean,'') || ' ' || sok_id,
+            'Ä','ä'),'Ö','ö'),'Å','å')) AS haystack
+        FROM products WHERE active=1 AND unit='KPL'
+      ) WHERE $filter
+      ORDER BY title=? DESC, instr(title,?)=1 DESC, title,sok_id LIMIT ? OFFSET ?
+    ''', [...words,term,term,limit,offset]).map(_product).toList();
+  }
 
   int existing(ImportBatch batch) {
     final ids = _db.select('SELECT sok_id FROM products').map((r) => r['sok_id']).toSet();

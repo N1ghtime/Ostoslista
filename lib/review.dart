@@ -15,6 +15,7 @@ String spellingKey(String raw) => raw.toLowerCase()
 class Suggestion {
   Suggestion(this.raw, this.name, this.amount, this.include) : initial = name;
   String initial;
+  int countRevision = 0;
   bool remember = false;
   bool learned = false;
   bool get canLearn => product == null && include && entry != null &&
@@ -36,8 +37,8 @@ class Suggestion {
 
   Entry? get entry {
     final n = int.tryParse(amount);
-    if (name.trim().isEmpty || n == null || n < 1 || n > 999) return null;
-    return Entry(name.trim(), n, product?.id);
+    if ((product == null && name.trim().isEmpty) || n == null || n < 1 || n > 999) return null;
+    return Entry(name.trim().isEmpty ? product!.name : name.trim(), n, product?.id);
   }
 }
 
@@ -84,7 +85,7 @@ class _ReviewState extends State<Review> {
           Checkbox(value: row.include, onChanged: (v) => setState(() => row.include = v!)),
           Expanded(child: TextFormField(
             key: ValueKey(product?.id),
-            initialValue: row.name,
+            initialValue: product?.name ?? row.name,
             decoration: const InputDecoration(labelText: 'Tuote'),
             readOnly: product != null,
             onChanged: (v) => setState(() {
@@ -94,6 +95,7 @@ class _ReviewState extends State<Review> {
           )),
           const SizedBox(width: 12),
           SizedBox(width: 68, child: TextFormField(
+            key: ValueKey(row.countRevision),
             initialValue: row.amount,
             decoration: const InputDecoration(labelText: 'Kpl'),
             keyboardType: TextInputType.number,
@@ -114,21 +116,24 @@ class _ReviewState extends State<Review> {
           ),
         Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 12, children: [
           Text('Kuvasta luettu  ·  ${row.raw}'),
-          if (product == null)
-            TextButton(
+          TextButton(
               onPressed: () async {
-                final p = await chooseProduct(context, widget.catalogue);
+                final n = int.tryParse(row.amount);
+                if (n == null || n < 1 || n > 999) return;
+                final p = await chooseProduct(context, widget.catalogue,
+                    term: row.name, current: product, count: n);
                 if (p == null || !mounted) return;
                 setState(() {
-                  row.product = p;
+                  row.product = p.product;
                   row.remember = false;
-                  row.name = p.name;
+                  row.amount = p.count.toString();
+                  row.countRevision++;
                   row.include = true;
                 });
               },
-              child: const Text('Valitse kauppatuote ▾'),
-            )
-          else
+              child: Text(product == null ? 'Valitse kauppatuote ▾' : 'Vaihda tuotetta'),
+            ),
+          if (product != null)
             TextButton(onPressed: () => setState(() => row.product = null),
               child: Text('${product.pack}  × Poista linkitys')),
         ]),
