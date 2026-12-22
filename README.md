@@ -189,15 +189,37 @@ and base64) and a final end marker. Product IDs are strings. List and
 template IDs are local to the source backup. The writer compares SHA-256
 of the outgoing compressed bytes with a readback before publishing.
 
-### Android phone test (7A)
+### Android beta and upgrades (7C)
 
-Download **Ostoslista-Android-test** from a successful GitHub Actions run.
-Extract the ZIP and open the same APK on both phones. The universal release
-build uses a temporary runner test signature and package
-`fi.ostoslista.ostoslista.test`. It is for testing only. A later run may
-require uninstalling first, which deletes local data including recovery copies.
-Export to a separate location before uninstalling. Windows handles handwriting
-recognition. Android supports attaching photos and entering products manually.
+Download **Ostoslista-Beta** from a successful package run. Extract the ZIP
+and open **Ostoslista-Beta.apk** on each phone. Ignore the unsigned CI input
+and the older upgrade fixture. Future beta versions install over the same
+package, `fi.ostoslista.ostoslista.beta`. Choose Update. If Android refuses,
+keep the installed copy and check the package, version and signing certificate.
+
+The earlier 7A test packages used temporary keys. Beta installs alongside
+the old app. On each phone export a backup from the old copy with lists
+and photos selected. Save it outside both apps. In a fresh Beta installation
+choose **Tuo tiedosto** then **Korvaa**. Check the restored lists, templates,
+photos and preferences before removing the old copy. The imported catalogue
+is separate from backups. Retain the source file for any custom catalogue.
+
+#### Signing and release checks
+
+Push a trusted `[package]` commit on `feature/chunk-*` or push to main.
+For the emulator upgrade check use `[package] [upgrade]`. Two release APKs
+from the same source use consecutive version codes, derived from the workflow
+run number. Keep this workflow's numbering when migrating CI. A rerun
+reuses its code. Use a new run for each update.
+
+The Android builder has no signing credentials. A fresh runner without
+checkout signs via the android-signing environment. Pull requests cannot
+trigger this signing job. Restrict changes to trusted workflow branches.
+Keep the original PKCS12 key (alias ostoslista) and password in secure
+backup storage. Reprovision BETA_KEYSTORE as base64 of the original file
+and BETA_PASSWORD as its password. Never commit either. The pinned
+certificate fingerprint is checked for every signed APK. Changing the key
+would break in-place updates. Uninstalling clears private app storage.
 
 To check sharing, save a distinctive group with quantities on phone A and
 a different group on B. Share a settings-only backup from A following the
@@ -216,7 +238,7 @@ the push contains a single commit changing only `test/`, `docs/` or
 
 - Add `[integration]` to the tip commit message to force native checks.
 - Add `[package]` to the tip commit message to build both the Windows ZIP
-  and signed Android test APK. Use this for completed chunks and phone tests.
+  and signed Android beta APK on eligible branches. Use this for completed chunks and phone tests.
 - Pull requests to main also compile and verify Android. Pushes to main
   build both packages. Manual runs can request packages once the workflow
   is on the default branch. Main always builds both.

@@ -191,8 +191,10 @@ jobs:
           unset STORE
           sign() {
             "$tools/apksigner" sign --ks "$key" --ks-key-alias ostoslista --ks-pass env:PASSWORD --out "$2" "$1"
-            "$tools/apksigner" verify --print-certs "$2" > cert.txt
-            grep -Fx 'Signer #1 certificate SHA-256 digest: 31060eed2bb4b22ea146f1fb36c34b37a9094291be26c31cf231366b7c1eb16e' cert.txt
+            "$tools/apksigner" verify --verbose --print-certs "$2"
+            "$tools/apksigner" verify --print-certs-pem "$2" > cert.txt
+            openssl x509 -in cert.txt -outform DER -out cert.der
+            echo '31060eed2bb4b22ea146f1fb36c34b37a9094291be26c31cf231366b7c1eb16e  cert.der' | sha256sum --check
             "$tools/aapt" dump badging "$2" > package.txt
             grep -F "package: name='fi.ostoslista.ostoslista.beta' versionCode='$3'" package.txt
           }
@@ -255,9 +257,10 @@ jobs:
       - name: Install, populate, update and verify on Android
         run: |
           set -euo pipefail
-          sudo setfacl -m "u:$USER:rw" /dev/kvm
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+          sudo chown "$USER" /dev/kvm
           image='system-images;android-34;google_apis;x86_64'
-          sdkmanager "emulator" "$image" > /dev/null
+          sdkmanager "emulator" "$image" > "$RUNNER_TEMP/sdk.log" || { tail "$RUNNER_TEMP/sdk.log"; exit 1; }
           echo no | avdmanager create avd -n test -k "$image" --force
           "$ANDROID_HOME/emulator/emulator" -avd test -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
           trap 'adb emu kill || true' EXIT
