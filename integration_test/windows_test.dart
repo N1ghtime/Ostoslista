@@ -166,6 +166,8 @@ void main() {
     expect(db.preferred('a-testi')?.id, saved.id);
     expect(db.preferred('myLLyn'), isNull);
     await tester.enterText(find.byType(EditableText), 'A-TESTI');
+    await tester.ensureVisible(find.byTooltip('Lisää oma tuote'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Lisää oma tuote'));
     await tester.pumpAndSettle();
     expect(db.read(db.current).items.single.count, 3);
