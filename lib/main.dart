@@ -177,14 +177,21 @@ class _EditorState extends State<Editor> {
               update(() {});
             },
           ),
-          if (Platform.isWindows)
+          if (Platform.isWindows || Platform.isAndroid)
             ListTile(
               leading: const Icon(Icons.save_alt),
               title: const Text('Varmuuskopiointi'),
-              onTap: () => showDialog<void>(
-                context: ctx, barrierDismissible: false,
-                builder: (_) => BackupDialog(db),
-              ),
+              onTap: () async {
+                final result = await showDialog<String>(
+                  context: ctx, barrierDismissible: false,
+                  builder: (_) => BackupDialog(db),
+                );
+                if (result != null && ctx.mounted && mounted) {
+                  Navigator.pop(ctx);
+                  setState(() => load(db.current));
+                  message(result);
+                }
+              },
             ),
           const Text('Omat tuotevalinnat'),
           if (db.preferences.isEmpty) const Text('Ei muistettuja valintoja'),

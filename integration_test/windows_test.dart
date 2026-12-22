@@ -13,6 +13,10 @@ class _TestDestination extends FileSelectorPlatform {
   String? target;
 
   @override
+  Future<XFile?> openFile({List<XTypeGroup>? acceptedTypeGroups,
+      String? initialDirectory, String? confirmButtonText}) async => XFile('$target.ostoslista');
+
+  @override
   Future<FileSaveLocation?> getSaveLocation({
     List<XTypeGroup>? acceptedTypeGroups,
     SaveDialogOptions options = const SaveDialogOptions(),
@@ -52,6 +56,12 @@ void main() {
     expect(header['history'], isTrue);
     expect(header['photos'], isTrue);
     expect(header['counts']['lists'], 1);
+    await tap(find.text('Tuo tiedosto'));
+    await tap(find.text('Peruuta'));
+    expect(db.all, hasLength(1));
+    await tap(find.text('Tuo tiedosto'));
+    await tap(find.text('Yhdistä'));
+    expect(db.all, hasLength(2));
   });
 
   testWidgets('create a group and edit only its shopping list copy', (tester) async {

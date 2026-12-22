@@ -146,7 +146,7 @@ duplicates and conflicts with saved product choices. Names split into
 multiple OCR regions may require manual selection. Avoid department
 headings and names ending in digits, which can be treated as counts.
 
-### Personal backup on Windows
+### Personal backup on Windows and Android
 
 Choose **Asetukset → Varmuuskopiointi → Vie tiedot** and select a new
 filename. Existing files are never replaced. Export always includes
@@ -160,7 +160,21 @@ keyed by source list ID. Without history, photos have no corresponding list
 titles or contents. Both switches default to off each time.
 
 Keep the resulting file private. It is compressed, **not encrypted**.
-This release supports export only. Import and restoration belong to 6B.
+On Android use **Jaa tiedosto** in the backup dialog and select Quick Share,
+WhatsApp or email. Save the attachment on the receiving phone. On either
+platform use **Tuo tiedosto** to review a trusted file before applying it.
+This is a one-time transfer. Both phones need compatible versions.
+
+**Yhdistä** adds new settings and keeps local conflicts by default. Switch
+to incoming values to overwrite conflicting mappings and same-name templates.
+Each history import appends copies. Photos without history get separate lists.
+**Korvaa** replaces settings, templates and mappings. It clears existing lists
+and their photos only when importing history. Before either overwrite the app
+creates a verified full backup under application support/recovery. Choose
+**Palauta turvakopio** to reopen one by date. These unencrypted files remain
+on the device until removed. Keep an external copy before uninstalling.
+Import limits are 512 MiB compressed, 768 MiB expanded, 48 MiB per record
+and 64 megapixels per photo. Safety copies must also pass these checks.
 
 #### Portable format v1
 

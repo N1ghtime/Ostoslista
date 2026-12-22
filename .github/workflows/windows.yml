@@ -1,7 +1,7 @@
 name: Windows
 on:
   push:
-    branches: [main, feature/chunk-2b, feature/chunk-3b, feature/chunk-3c, feature/chunk-4b, feature/chunk-4c, feature/chunk-4d, feature/chunk-5a, feature/chunk-5b, feature/chunk-6a]
+    branches: [main, feature/chunk-2b, feature/chunk-3b, feature/chunk-3c, feature/chunk-4b, feature/chunk-4c, feature/chunk-4d, feature/chunk-5a, feature/chunk-5b, feature/chunk-6a, feature/chunk-6b]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -51,3 +51,25 @@ jobs:
           path: build/windows/x64/runner/Release/
           if-no-files-found: error
           retention-days: 7
+
+
+  android:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install Flutter 3.50.3
+        run: |
+          $zip = "$env:RUNNER_TEMP\flutter.zip"
+          curl.exe -fsSL --retry 3 -o $zip https://storage.googleapis.com/flutter_infra_release/releases/stable/windows/flutter_windows_3.50.3-stable.zip
+          if ((Get-FileHash $zip).Hash -ne '83e0f5179acbef95a2f01db609753820296834fb7b4e15907a425726fb9963b3') { throw 'SDK checksum mismatch' }
+          tar.exe -xf $zip -C $env:RUNNER_TEMP
+          if ($LASTEXITCODE) { throw 'SDK extraction failed' }
+          Remove-Item -LiteralPath $zip
+          "$env:RUNNER_TEMP\flutter\bin" >> $env:GITHUB_PATH
+      - name: Resolve locked packages
+        run: flutter pub get --enforce-lockfile
+      - name: Compile Android sharing and import
+        run: flutter build apk --debug --no-pub

@@ -1,5 +1,93 @@
 package fi.ostoslista.ostoslista
 
+import android.app.Activity
+import android.content.ClipData
+import android.content.Intent
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+import java.io.File
 
-class MainActivity : FlutterActivity()
+class MainActivity : FlutterActivity() {
+    private var pending: MethodChannel.Result? = null
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        val folder = File(cacheDir, "shared-backups").apply { mkdirs() }
+        folder.listFiles()?.filter { it.isFile && it.lastModified() < System.currentTimeMillis() - 86400000L }
+            ?.forEach { it.delete() }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ostoslista/backups")
+            .setMethodCallHandler { call, result ->
+                try {
+                    when (call.method) {
+                        "directory" -> result.success(folder.absolutePath)
+                        "share" -> {
+                            val file = File(call.arguments as String).canonicalFile
+                            require(file.parentFile == folder.canonicalFile && file.extension == "ostoslista")
+                            val uri = FileProvider.getUriForFile(this, "$packageName.backups", file)
+                            val send = Intent(Intent.ACTION_SEND).apply {
+                                type = "application/octet-stream"
+                                putExtra(Intent.EXTRA_STREAM, uri)
+                                clipData = ClipData.newRawUri("Ostoslista", uri)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            startActivity(Intent.createChooser(send, "Jaa varmuuskopio"))
+                            result.success(null)
+                        }
+                        "pick" -> {
+                            check(pending == null)
+                            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                                addCategory(Intent.CATEGORY_OPENABLE)
+                                type = "*/*"
+                            }, 6012)
+                            pending = result
+                        }
+                        else -> result.notImplemented()
+                    }
+                } catch (e: Exception) {
+                    result.error("backup", "File operation failed", null)
+                }
+            }
+    }
+
+    @Deprecated("Flutter activity result bridge")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode != 6012) {
+            super.onActivityResult(requestCode, resultCode, data)
+            return
+        }
+        val result = pending ?: return
+        pending = null
+        val uri = data?.data
+        if (resultCode != Activity.RESULT_OK || uri == null) {
+            result.success(null)
+            return
+        }
+        Thread {
+            var temp: File? = null
+            try {
+                require(uri.scheme == "content")
+                val file = File.createTempFile("import-", ".ostoslista", cacheDir)
+                temp = file
+                requireNotNull(contentResolver.openInputStream(uri)).use { input ->
+                    file.outputStream().use { output ->
+                        val buffer = ByteArray(65536)
+                        var total = 0L
+                        while (true) {
+                            val n = input.read(buffer)
+                            if (n < 0) break
+                            total += n
+                            require(total <= 512L * 1024 * 1024)
+                            output.write(buffer, 0, n)
+                        }
+                    }
+                }
+                runOnUiThread { result.success(file.absolutePath) }
+            } catch (e: Exception) {
+                temp?.delete()
+                runOnUiThread { result.error("backup", "Cannot read file", null) }
+            }
+        }.start()
+    }
+}
