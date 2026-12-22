@@ -30,7 +30,11 @@ internal class Handwriting(private val assets: AssetManager) {
     }
 
     private fun decode(bytes: ByteArray): Bitmap {
-        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        val options = BitmapFactory.Options().apply {
+            inJustDecodeBounds = true
+            // The decoder treats zero as one, but our sampling arithmetic needs a positive divisor.
+            inSampleSize = 1
+        }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
         require(options.outWidth > 0 && options.outHeight > 0)
         while (max(options.outWidth, options.outHeight) / options.inSampleSize > 3200) {
