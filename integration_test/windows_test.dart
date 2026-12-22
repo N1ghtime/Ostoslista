@@ -3,11 +3,35 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:ostoslista/lists.dart';
+import 'package:ostoslista/catalogue_ui.dart';
 import 'package:ostoslista/main.dart';
 import 'package:ostoslista/review.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('preview, cancel, import and select an offline product', (tester) async {
+    final db = Lists(':memory:');
+    addTearDown(db.close);
+    await tester.pumpWidget(MainApp(lists: db));
+    await tester.pumpAndSettle();
+    const data = '{"version":1,"products":[{"sokId":"900000002","name":"A-Testi","pack":"1 l"}]}';
+    final browse = find.text('Selaa tuoteluetteloa');
+    await tester.ensureVisible(browse);
+    for (final accept in [false, true]) {
+      final result = confirmImport(tester.element(browse), db.catalogue, data);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(accept ? 'Tuo tuotteet' : 'Peruuta'));
+      await tester.pumpAndSettle();
+      expect(await result, accept);
+      expect(db.catalogue.count, accept ? 6 : 5);
+    }
+    await tester.tap(browse);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('A-Testi').last);
+    await tester.pumpAndSettle();
+    expect(db.read(db.current).items.single.id, '900000002');
+  });
 
   const dir = String.fromEnvironment('OCR_TEST_DIR');
   if (dir.isNotEmpty) {

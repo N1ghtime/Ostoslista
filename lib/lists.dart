@@ -3,14 +3,9 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'package:sqlite3/sqlite3.dart';
 
-typedef Product = ({String name,String pack,String id});
-const products=<Product>[
-(name:'Kevytmaito',pack:'Xtra UHT · 1 l',id:'110880850'),
-(name:'Banaani',pack:'Coop · kappaleittain',id:'110854467'),
-(name:'Jauheliha',pack:'Kotimaista nauta 17 % · 400 g',id:'100717437'),
-(name:'Tomaattimurska',pack:'Coop Polpa fine · 400 g',id:'111210842'),
-(name:'Makaroni',pack:'Myllyn Paras · 400 g',id:'100000646'),
-];
+import 'package:path/path.dart' as paths;
+import 'catalogue.dart';
+export 'catalogue.dart';
 
 class Entry {
  final String name;
@@ -23,10 +18,10 @@ class Entry {
  factory Entry.fromJson(Map<String,dynamic> m)=>Entry(m['name'],m['count'],m['id']);
 }
 
-Uri shoppingLink(Iterable<Entry> items){
+Uri shoppingLink(Iterable<Entry> items, [Catalogue? catalogue]){
  final amounts=<String,int>{};
  for(final item in items){
- final p=item.product;
+ final p=catalogue == null ? item.product : catalogue.resolve(item.id);
  if(p==null) continue;
  if(item.count<1) throw ArgumentError('Invalid quantity');
  amounts[p.id]=(amounts[p.id]??0)+item.count;
@@ -39,7 +34,9 @@ Uri shoppingLink(Iterable<Entry> items){
 
 class Lists {
  final Database db;
- Lists(String path):db=sqlite3.open(path){
+ final Catalogue catalogue;
+ Lists(String path):catalogue=Catalogue(path == ':memory:' ? path :
+     paths.join(paths.dirname(path), 'catalogue.db')),db=sqlite3.open(path){
  db.execute('CREATE TABLE IF NOT EXISTS lists(id INTEGER PRIMARY KEY, title TEXT NOT NULL, items TEXT NOT NULL, photo BLOB, updated INTEGER NOT NULL)');
  db.execute('CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)');
  db.execute('CREATE TABLE IF NOT EXISTS spellings(source TEXT PRIMARY KEY, replacement TEXT NOT NULL)');
@@ -84,5 +81,5 @@ class Lists {
  }
  void save(int id,String title,List<Entry> items)=>db.execute('UPDATE lists SET title=?,items=?,updated=? WHERE id=?',[title,jsonEncode(items),now,id]);
  void photo(int id,Uint8List? bytes)=>db.execute('UPDATE lists SET photo=?,updated=? WHERE id=?',[bytes,now,id]);
- void close()=>db.close();
+ void close(){ catalogue.close(); db.close(); }
 }

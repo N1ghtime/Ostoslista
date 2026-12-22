@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'lists.dart';
+import 'catalogue_ui.dart';
 
 typedef Reviewed = ({List<Entry> entries, Map<String, String> corrections});
 
@@ -64,7 +65,8 @@ Future<List<Suggestion>> recognize(Uint8List bytes, Map<String, String> correcti
 }
 
 class Review extends StatefulWidget {
-  const Review({super.key, required this.photo, required this.results});
+  final Catalogue catalogue;
+  const Review({super.key, required this.catalogue, required this.photo, required this.results});
   final Uint8List photo;
   final Future<List<Suggestion>> results;
 
@@ -113,20 +115,18 @@ class _ReviewState extends State<Review> {
         Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 12, children: [
           Text('Kuvasta luettu  ·  ${row.raw}'),
           if (product == null)
-            PopupMenuButton<Product>(
-              tooltip: 'Valitse kauppatuote',
-              itemBuilder: (_) => [
-                for (final p in products)
-                  PopupMenuItem(value: p, child: Text('${p.name} · ${p.pack}')),
-              ],
-              onSelected: (p) => setState(() {
-                row.product = p;
-                row.remember = false;
-                row.name = p.name;
-                row.include = true;
-              }),
-              child: const Padding(padding: EdgeInsets.all(10),
-                child: Text('Valitse kauppatuote ▾')),
+            TextButton(
+              onPressed: () async {
+                final p = await chooseProduct(context, widget.catalogue);
+                if (p == null || !mounted) return;
+                setState(() {
+                  row.product = p;
+                  row.remember = false;
+                  row.name = p.name;
+                  row.include = true;
+                });
+              },
+              child: const Text('Valitse kauppatuote ▾'),
             )
           else
             TextButton(onPressed: () => setState(() => row.product = null),

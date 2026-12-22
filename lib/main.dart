@@ -6,6 +6,7 @@ import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'lists.dart';
+import 'catalogue_ui.dart';
 import 'review.dart';
 
 Future<void> main() async {
@@ -167,6 +168,17 @@ class _EditorState extends State<Editor> {
             },
           ),
           if (Platform.isWindows) ...[
+            ListTile(
+              title: const Text('Tuo tuoteluettelo (JSON)'),
+              subtitle: Text('${db.catalogue.count} aktiivista tuotetta'),
+              leading: const Icon(Icons.file_upload_outlined),
+              onTap: () async {
+                if (await pickCatalogue(ctx, db.catalogue) && ctx.mounted) {
+                  Navigator.pop(ctx);
+                  message('Tuoteluettelo päivitetty.');
+                }
+              },
+            ),
             const Text('Muistetut kirjoitusasut'),
             for (final pair in db.spellings.entries)
               ListTile(
@@ -205,7 +217,7 @@ class _EditorState extends State<Editor> {
     final result = await showDialog<Reviewed>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => Review(photo: bytes, results: results),
+      builder: (_) => Review(catalogue: db.catalogue, photo: bytes, results: results),
     );
     if (!mounted || id != target || result == null) return;
     final updated = [...items];
@@ -263,14 +275,14 @@ class _EditorState extends State<Editor> {
   }
 
   Future<void> review() async {
-    final matched = items.where((e) => e.product != null).toList();
-    final missing = items.where((e) => e.product == null).toList();
-    final url = matched.isEmpty ? null : shoppingLink(matched);
+    final matched = items.where((e) => db.catalogue.resolve(e.id) != null).toList();
+    final missing = items.where((e) => db.catalogue.resolve(e.id) == null).toList();
+    final url = matched.isEmpty ? null : shoppingLink(matched, db.catalogue);
     final open = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
       title: const Text('Tarkista ostoslista'),
       scrollable: true,
       content: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        for (final e in matched) Text('${e.count} × ${e.name} · ${e.product!.pack}'),
+        for (final e in matched) Text('${e.count} × ${db.catalogue.resolve(e.id)!.name} · ${db.catalogue.resolve(e.id)!.pack}'),
         if (matched.any((e) => e.id == products[1].id))
           const Padding(padding: EdgeInsets.only(top: 12), child: Text('Banaanit siirtyvät kappaleina. Tarkista paino ostoskorissa.')),
         if (missing.isNotEmpty) ...[
@@ -333,7 +345,12 @@ class _EditorState extends State<Editor> {
     section('S-kauppojen valikoima'),
     const Text('Valitse tuote linkkiä varten. Uusi painallus kasvattaa määrää.'),
     const SizedBox(height: 8),
-    for (final p in products) Card(
+    OutlinedButton(onPressed: () async {
+      final target = id;
+      final product = await chooseProduct(context, db.catalogue);
+      if (mounted && target == id && product != null) add(Entry.product(product));
+    }, child: const Text('Selaa tuoteluetteloa')),
+    for (final p in db.catalogue.page(0, 5)) Card(
       margin: const EdgeInsets.symmetric(vertical: 3), elevation: 0, color: Colors.white,
       child: ListTile(
         title: Text(p.name), subtitle: Text(p.pack), trailing: const Icon(Icons.add_circle_outline, color: pine),
@@ -351,7 +368,7 @@ class _EditorState extends State<Editor> {
 
   Widget line(int i) {
     final entry = items[i];
-    final p = entry.product;
+    final p = db.catalogue.resolve(entry.id);
     return Container(
       key: ValueKey('row-$i'),
       margin: const EdgeInsets.only(bottom: 8),
@@ -359,7 +376,7 @@ class _EditorState extends State<Editor> {
       decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
       child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, children: [
         SizedBox(width: 184, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(entry.name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
+          Text(p?.name ?? entry.name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
           if (p == null) const Text('Vain omalla listalla', style: TextStyle(color: Color(0xff994019)))
           else if (showPacks) Text(p.pack, style: const TextStyle(color: pine)),
         ])),

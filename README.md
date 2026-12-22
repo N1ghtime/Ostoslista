@@ -45,3 +45,36 @@ A remembered spelling is marked **Muistettu korjaus** and keeps the new
 scan's count. A different OCR error may need a separate correction.
 Edit and remember again to replace it, or remove it in **Asetukset**.
 This does not assign a shop product, change old lists or train a model.
+
+### Offline catalogue (Windows)
+
+Open **Asetukset → Tuo tuoteluettelo (JSON)**. Select a trusted UTF-8
+file and check the new and updated counts before confirming. Browse with
+**Selaa tuoteluetteloa** or **Valitse kauppatuote** during photo review.
+Example using an existing starter item:
+
+```json
+{
+  "version": 1,
+  "products": [
+    {"sokId":"100000646","name":"Makaroni","pack":"Myllyn Paras · 400 g",
+     "ean":"6417700050725","brand":"Myllyn Paras","category":"Pastat",
+     "unit":"KPL","active":true}
+  ]
+}
+```
+
+Required fields are sokId (1–18 decimal digits as text), name and pack.
+Optional fields are ean (8, 12, 13 or 14 digits), brand, category,
+imageRef (metadata only), unit (KPL by default, KG or KGM for weight)
+and active (default true). Strings are trimmed and limited to 512 characters.
+Use verified SOK IDs. No online verification or image downloads occur.
+Only active KPL records are selectable and transferable.
+
+The limit is 32 MiB and 100,000 rows per file. Unknown fields, malformed
+rows or duplicate IDs reject the batch. Each supplied record replaces all
+fields of its ID in one SQLite transaction. Omitted products remain intact.
+Use active=false to retire a record. Existing lists keep their saved name
+and quantity and use current catalogue details when linked. The separate
+catalogue.db beside ostoslista.sqlite starts with five demonstration
+products. No full retailer dataset or live pricing is bundled.
