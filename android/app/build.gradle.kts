@@ -19,7 +19,7 @@ android {
 
         applicationId = "fi.ostoslista.ostoslista"
         if (providers.gradleProperty("ostoslistaPhoneTest").orNull == "true") {
-            applicationIdSuffix = ".test"
+            applicationIdSuffix = ".beta"
         }
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
@@ -33,13 +33,7 @@ android {
         versionName = flutter.versionName
     }
 
-    buildTypes {
-        release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
-        }
-    }
+    // CI signs release APKs on a separate runner.
 }
 
 kotlin {

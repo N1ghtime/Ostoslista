@@ -18,6 +18,9 @@ concurrency:
   group: ostoslista-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  UPGRADE: ${{ contains(github.event.head_commit.message, '[upgrade]') }}
+
 jobs:
   desktop:
     runs-on: windows-2022
@@ -144,8 +147,60 @@ jobs:
           export JAVA_HOME="$JAVA_HOME_21_X64"
           flutter config --jdk-dir "$JAVA_HOME"
           printf '\nostoslistaPhoneTest=true\norg.gradle.caching=true\n' >> android/gradle.properties
-          flutter build apk --release --build-name=0.1.0-test --build-number=${{ github.run_number }}
+          mkdir -p "$RUNNER_TEMP/packages"
+          build_apk() {
+            flutter build apk --release --build-name=0.1.0-beta --build-number="$1"
+            cp build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/packages/$2.apk"
+          }
+          code=$((GITHUB_RUN_NUMBER * 2 + 100))
+          if [[ "$UPGRADE" == true ]]; then
+            build_apk "$((code-1))" previous
+          fi
+          build_apk "$code" current
           git diff --exit-code -- pubspec.lock
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: github.event_name != 'pull_request'
+        with:
+          name: unsigned-${{ github.run_id }}
+          overwrite: true
+          path: ${{ runner.temp }}/packages/*.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  sign:
+    needs: android
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/feature/chunk-'))
+    environment: android-signing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: unsigned-${{ github.run_id }}
+      - name: Sign on isolated runner and enforce certificate continuity
+        env:
+          STORE: ${{ secrets.BETA_KEYSTORE }}
+          PASSWORD: ${{ secrets.BETA_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | grep -E '/[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          key="$RUNNER_TEMP/beta.p12"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$STORE" | base64 --decode > "$key"
+          unset STORE
+          sign() {
+            "$tools/apksigner" sign --ks "$key" --ks-key-alias ostoslista --ks-pass env:PASSWORD --out "$2" "$1"
+            "$tools/apksigner" verify --print-certs "$2" > cert.txt
+            grep -Fx 'Signer #1 certificate SHA-256 digest: 31060eed2bb4b22ea146f1fb36c34b37a9094291be26c31cf231366b7c1eb16e' cert.txt
+            "$tools/aapt" dump badging "$2" > package.txt
+            grep -F "package: name='fi.ostoslista.ostoslista.beta' versionCode='$3'" package.txt
+          }
+          code=$((GITHUB_RUN_NUMBER * 2 + 100))
+          if [[ "$UPGRADE" == true ]]; then
+            sign previous.apk previous-signed.apk "$((code-1))"
+          fi
+          sign current.apk Ostoslista-Beta.apk "$code"
       - name: Verify APK signature, package and native libraries
         shell: pwsh
         run: |
@@ -153,12 +208,11 @@ jobs:
           $tools = Get-ChildItem "$env:ANDROID_HOME/build-tools" -Directory |
             Where-Object { $_.Name -match '^\d+\.\d+\.\d+$' } |
             Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
-          $apk = 'Ostoslista-Android-test.apk'
-          Copy-Item build/app/outputs/flutter-apk/app-release.apk $apk
+          $apk = 'Ostoslista-Beta.apk'
           & "$tools/apksigner" verify --verbose --print-certs $apk
           if ($LASTEXITCODE) { throw 'Signature verification failed' }
           $info = & "$tools/aapt" dump badging $apk
-          if ($LASTEXITCODE -or !($info -match "^package: name='fi\.ostoslista\.ostoslista\.test'") -or
+          if ($LASTEXITCODE -or !($info -match "^package: name='fi\.ostoslista\.ostoslista\.beta'") -or
               ($info -match '^application-debuggable')) { throw 'Unexpected Android package' }
           $info | Select-String '^(package:|sdkVersion:|targetSdkVersion:|native-code:|launchable-activity:)'
           $zip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path $apk).Path)
@@ -172,7 +226,43 @@ jobs:
           Get-FileHash $apk | Format-List
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: Ostoslista-Android-test
-          path: Ostoslista-Android-test.apk
+          name: Ostoslista-Beta
+          path: Ostoslista-Beta.apk
           if-no-files-found: error
           retention-days: 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: env.UPGRADE == 'true'
+        with:
+          name: upgrade-fixture
+          path: previous-signed.apk
+          retention-days: 1
+
+  upgrade:
+    needs: sign
+    if: contains(github.event.head_commit.message, '[upgrade]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: upgrade-fixture
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: Ostoslista-Beta
+      - name: Install, populate, update and verify on Android
+        run: |
+          set -euo pipefail
+          sudo setfacl -m "u:$USER:rw" /dev/kvm
+          image='system-images;android-34;google_apis;x86_64'
+          sdkmanager "emulator" "$image" > /dev/null
+          echo no | avdmanager create avd -n test -k "$image" --force
+          "$ANDROID_HOME/emulator/emulator" -avd test -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          trap 'adb emu kill || true' EXIT
+          timeout 240 bash -c 'until adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do sleep 3; done' || { tail -60 "$RUNNER_TEMP/emulator.log"; exit 1; }
+          adb shell input keyevent 82
+          adb shell wm size 1080x2200
+          adb shell wm density 360
+          python3 .github/upgrade.py
