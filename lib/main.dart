@@ -6,6 +6,7 @@ import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'lists.dart';
+import 'backup_ui.dart';
 import 'groups.dart';
 import 'catalogue_ui.dart';
 import 'review.dart';
@@ -176,6 +177,15 @@ class _EditorState extends State<Editor> {
               update(() {});
             },
           ),
+          if (Platform.isWindows)
+            ListTile(
+              leading: const Icon(Icons.save_alt),
+              title: const Text('Varmuuskopiointi'),
+              onTap: () => showDialog<void>(
+                context: ctx, barrierDismissible: false,
+                builder: (_) => BackupDialog(db),
+              ),
+            ),
           const Text('Omat tuotevalinnat'),
           if (db.preferences.isEmpty) const Text('Ei muistettuja valintoja'),
           for (final pair in db.preferences.entries)

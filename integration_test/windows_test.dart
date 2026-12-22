@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -8,8 +9,50 @@ import 'package:ostoslista/catalogue_ui.dart';
 import 'package:ostoslista/main.dart';
 import 'package:ostoslista/review.dart';
 
+class _TestDestination extends FileSelectorPlatform {
+  String? target;
+
+  @override
+  Future<FileSaveLocation?> getSaveLocation({
+    List<XTypeGroup>? acceptedTypeGroups,
+    SaveDialogOptions options = const SaveDialogOptions(),
+  }) async => target == null ? null : FileSaveLocation(target!);
+}
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('settings export cancellation and complete local backup', (tester) async {
+    final folder = Directory.systemTemp.createTempSync('backup');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final previous = FileSelectorPlatform.instance;
+    final picker = _TestDestination();
+    FileSelectorPlatform.instance = picker;
+    addTearDown(() { FileSelectorPlatform.instance = previous; });
+    final db = Lists(':memory:');
+    addTearDown(db.close);
+    await tester.pumpWidget(MainApp(lists: db));
+    await tester.pumpAndSettle();
+    Future<void> tap(Finder target) async {
+      await tester.ensureVisible(target);
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+    await tap(find.byTooltip('Asetukset'));
+    await tap(find.text('Varmuuskopiointi'));
+    await tap(find.text('Vie tiedot'));
+    expect(folder.listSync(), isEmpty);
+    picker.target = '${folder.path}/Varmuuskopio';
+    await tap(find.byKey(const Key('backup-history')));
+    await tap(find.byKey(const Key('backup-photos')));
+    await tap(find.text('Vie tiedot'));
+    expect(find.textContaining('Varmuuskopio tallennettu'), findsOneWidget);
+    final file = File('${picker.target}.ostoslista');
+    final header = jsonDecode(utf8.decode(gzip.decode(file.readAsBytesSync())).split('\n').first);
+    expect(header['history'], isTrue);
+    expect(header['photos'], isTrue);
+    expect(header['counts']['lists'], 1);
+  });
 
   testWidgets('create a group and edit only its shopping list copy', (tester) async {
     final db = Lists(':memory:');

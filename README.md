@@ -145,3 +145,30 @@ case, spaces and hyphens. Similar spellings require review, as do
 duplicates and conflicts with saved product choices. Names split into
 multiple OCR regions may require manual selection. Avoid department
 headings and names ending in digits, which can be treated as counts.
+
+### Personal backup on Windows
+
+Choose **Asetukset → Varmuuskopiointi → Vie tiedot** and select a new
+filename. Existing files are never replaced. Export always includes
+the package display setting, saved templates with IDs and quantities,
+term-to-SOK-ID choices and learned spelling corrections. The catalogue
+and runtime assets are excluded. Retain your catalogue source separately.
+Only the list history option exports list titles, entries, independent
+group copies, modification times and the selected list ID. The independent
+photos option exports original attachments including any embedded metadata,
+keyed by source list ID. Without history, photos have no corresponding list
+titles or contents. Both switches default to off each time.
+
+Keep the resulting file private. It is compressed, **not encrypted**.
+This release supports export only. Import and restoration belong to 6B.
+
+#### Portable format v1
+
+The .ostoslista file is gzip-compressed UTF-8 JSON Lines. Its first record
+has format=ostoslista, version=1, createdUtc, history and photos flags,
+and record counts. Subsequent records use type=settings, preferences,
+spellings (each with a values map), template (id and group), optional
+list (id, title, updatedMicros, items and groups), optional photo (listId
+and base64) and a final end marker. Product IDs are strings. List and
+template IDs are local to the source backup. The writer compares SHA-256
+of the outgoing compressed bytes with a readback before publishing.
