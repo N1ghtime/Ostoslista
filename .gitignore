@@ -58,3 +58,5 @@ app.*.map.json
 /android/key.properties
 /android-test-01.json
 /android/.kotlin/
+
+/android/app/src/main/assets/recognition/

@@ -268,7 +268,7 @@ class _EditorState extends State<Editor> {
     db.photo(target, bytes);
     if (mounted && target == id) {
       setState(() => photo = bytes);
-      if (Platform.isWindows) await reviewPhoto();
+      await reviewPhoto();
     }
   }
 
@@ -414,10 +414,10 @@ class _EditorState extends State<Editor> {
           setState(() => photo = null);
         }),
     ]),
-    if (Platform.isWindows && photo != null)
+    if (photo != null)
       OutlinedButton(onPressed: reviewPhoto, child: const Text('Tunnista tuotteet'))
     else
-      Text(Platform.isWindows ? 'Valitse kuva tunnistusta varten.' : 'Lisää tuotteet käsin.'),
+      const Text('Valitse kuva tunnistusta varten.'),
     section('S-kauppojen valikoima'),
     const Text('Valitse tuote linkkiä varten. Uusi painallus kasvattaa määrää.'),
     const SizedBox(height: 8),

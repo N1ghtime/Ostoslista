@@ -10,11 +10,30 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 
 class MainActivity : FlutterActivity() {
+    private var scanning = false
     private var catalogue = false
     private var pending: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ostoslista/recognition")
+            .setMethodCallHandler { call, result ->
+                val bytes = call.arguments as? ByteArray
+                if (call.method != "scan" || bytes == null || scanning) {
+                    result.error("scan", "Invalid request or already scanning", null)
+                } else {
+                    scanning = true
+                    Thread {
+                        val outcome = runCatching { Handwriting(assets).scan(bytes) }
+                        runOnUiThread {
+                            scanning = false
+                            outcome.fold({ result.success(it) }, {
+                                result.error("scan", it.javaClass.simpleName, null)
+                            })
+                        }
+                    }.start()
+                }
+            }
         val folder = File(cacheDir, "shared-backups").apply { mkdirs() }
         folder.listFiles()?.filter { it.isFile && it.lastModified() < System.currentTimeMillis() - 86400000L }
             ?.forEach { it.delete() }

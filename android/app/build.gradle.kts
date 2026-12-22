@@ -33,6 +33,12 @@ android {
         versionName = flutter.versionName
     }
 
+    buildTypes {
+        release {
+            proguardFiles("ocr-rules.pro")
+        }
+    }
+
     // CI signs release APKs on a separate runner.
 }
 
@@ -44,4 +50,8 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
 }

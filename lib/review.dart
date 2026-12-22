@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'lists.dart';
+import 'mobile_ocr.dart';
 import 'catalogue_ui.dart';
 
 typedef Reviewed = ({List<ShoppingGroup> groups, List<Entry> entries, Map<String, String> corrections, Map<String, String> choices});
@@ -91,6 +92,26 @@ class Suggestion {
 
 Future<List<Suggestion>> recognize(Uint8List bytes, Map<String, String> corrections,
     [Product? Function(String)? preferred, List<ShoppingGroup> templates = const []]) async {
+  final List rows;
+  if (Platform.isAndroid) {
+    const channel = MethodChannel('ostoslista/recognition');
+    final data = await channel.invokeMapMethod<Object?, Object?>('scan', bytes);
+    if (data == null) throw const FormatException();
+    rows = mobileRows(data);
+  } else {
+    rows = await _windowsRows(bytes);
+  }
+  final suggestions = <Suggestion>[];
+  for (final row in rows) {
+    final suggestion = Suggestion(row['raw'], row['name'], row['count'].toString(), row['selected'])..apply(corrections);
+    suggestion.product = preferred?.call(suggestion.name);
+    suggestion.matchGroups(templates, (row['variants'] as List?)?.cast<String>() ?? []);
+    suggestions.add(suggestion);
+  }
+  return suggestions;
+}
+
+Future<List> _windowsRows(Uint8List bytes) async {
   const testDir = String.fromEnvironment('OCR_TEST_DIR');
   final dir = testDir.isNotEmpty ? testDir : '${File(Platform.resolvedExecutable).parent.path}/ocr';
   final process = await Process.start('$dir/python.exe', ['-X', 'utf8', '$dir/engine.py'],
@@ -104,14 +125,7 @@ Future<List<Suggestion>> recognize(Uint8List bytes, Map<String, String> correcti
     await errors;
     final result = await output;
     if (code != 0) throw const FormatException();
-    final suggestions = <Suggestion>[];
-    for (final row in jsonDecode(result) as List) {
-      final suggestion = Suggestion(row['raw'], row['name'], row['count'].toString(), row['selected'])..apply(corrections);
-      suggestion.product = preferred?.call(suggestion.name);
-      suggestion.matchGroups(templates, (row['variants'] as List?)?.cast<String>() ?? []);
-      suggestions.add(suggestion);
-    }
-    return suggestions;
+    return jsonDecode(result) as List;
   } finally {
     process.kill();
   }
