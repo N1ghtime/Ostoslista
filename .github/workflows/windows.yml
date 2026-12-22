@@ -1,26 +1,54 @@
-name: Windows
+name: Ostoslista CI
 on:
   push:
-    branches: [main, feature/chunk-2b, feature/chunk-3b, feature/chunk-3c, feature/chunk-4b, feature/chunk-4c, feature/chunk-4d, feature/chunk-5a, feature/chunk-5b, feature/chunk-6a, feature/chunk-6b, feature/chunk-7a]
+    branches: [main, 'feature/**']
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      package:
+        type: boolean
+        default: true
+        description: Build Windows and Android packages
 
 permissions:
   contents: read
 
 concurrency:
-  group: windows-${{ github.ref }}
+  group: ostoslista-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   desktop:
     runs-on: windows-2022
     timeout-minutes: 30
+    env:
+      PUB_CACHE: ${{ github.workspace }}/../pub-win
+      PACKAGE: ${{ github.ref == 'refs/heads/main' || inputs.package || contains(github.event.head_commit.message, '[package]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          fetch-depth: 2
           persist-credentials: false
+      - name: Select Windows checks
+        id: scope
+        env:
+          BEFORE: ${{ github.event.before }}
+          FORCE: ${{ contains(github.event.head_commit.message, '[integration]') }}
+        run: |
+          # Fall back to full integration coverage for PRs, new branches and multi-commit pushes.
+          $native = 'true'
+          if ($env:PACKAGE -ne 'true' -and $env:FORCE -ne 'true' -and $env:BEFORE -match '^[a-f0-9]{40}$' -and
+              $env:BEFORE -ne ('0' * 40) -and (git rev-parse HEAD^) -eq $env:BEFORE) {
+            $paths = git diff --name-only $env:BEFORE HEAD
+            if (!$LASTEXITCODE -and $paths -and !($paths -notmatch '^(test/|docs/|README\.md$)')) { $native = 'false' }
+          }
+          "native=$native" >> $env:GITHUB_OUTPUT
+      - name: Cache Windows packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ env.PUB_CACHE }}
+          key: pub-win-3.50.3-${{ hashFiles('pubspec.lock') }}
       - name: Install Flutter 3.50.3
         run: |
           $zip = "$env:RUNNER_TEMP\flutter.zip"
@@ -37,15 +65,30 @@ jobs:
       - name: Database, link and widget tests
         if: success() || failure()
         run: flutter test --no-pub --reporter expanded
+      - name: Cache offline recognition
+        if: steps.scope.outputs.native == 'true'
+        id: ocr
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ runner.temp }}/ocr
+          key: ocr-windows-x64-${{ hashFiles('ocr/**') }}
       - name: Prepare offline recognition
+        if: steps.scope.outputs.native == 'true' && steps.ocr.outputs.cache-hit != 'true'
         run: ./ocr/package.ps1 -Destination $env:RUNNER_TEMP
+      - name: Smoke test restored OCR and regenerate fixture
+        if: steps.ocr.outputs.cache-hit == 'true'
+        run: '& "$env:RUNNER_TEMP/ocr/python.exe" -X utf8 ./ocr/smoke.py'
       - name: Native Windows workflow
+        if: steps.scope.outputs.native == 'true'
         run: flutter test --no-pub integration_test/windows_test.dart -d windows --reporter expanded "--dart-define=OCR_TEST_DIR=$env:RUNNER_TEMP/ocr"
       - name: Compile desktop application
+        if: env.PACKAGE == 'true'
         run: flutter build windows --release --no-pub
-      - name: Bundle and test offline OCR
+      - name: Bundle offline OCR
+        if: env.PACKAGE == 'true'
         run: Copy-Item "$env:RUNNER_TEMP/ocr" build/windows/x64/runner/Release/ocr -Recurse
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: env.PACKAGE == 'true'
         with:
           name: Ostoslista-Windows-x64
           path: build/windows/x64/runner/Release/
@@ -54,34 +97,53 @@ jobs:
 
 
   android:
-    env:
-      PUB_CACHE: ${{ github.workspace }}\.pub-cache
-    runs-on: windows-2022
+    if: github.ref == 'refs/heads/main' || inputs.package || contains(github.event.head_commit.message, '[package]') || github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      PUB_CACHE: ${{ github.workspace }}/../pub-android
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Cache Flutter Linux SDK
+        id: sdk
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ runner.temp }}/flutter
+          key: flutter-linux-x64-3.50.3-v1
       - name: Install Flutter 3.50.3
         run: |
-          $zip = "$env:RUNNER_TEMP\flutter.zip"
-          curl.exe -fsSL --retry 3 -o $zip https://storage.googleapis.com/flutter_infra_release/releases/stable/windows/flutter_windows_3.50.3-stable.zip
-          if ((Get-FileHash $zip).Hash -ne '83e0f5179acbef95a2f01db609753820296834fb7b4e15907a425726fb9963b3') { throw 'SDK checksum mismatch' }
-          tar.exe -xf $zip -C $env:RUNNER_TEMP
-          if ($LASTEXITCODE) { throw 'SDK extraction failed' }
-          Remove-Item -LiteralPath $zip
-          "$env:RUNNER_TEMP\flutter\bin" >> $env:GITHUB_PATH
+          if [ ! -x "$RUNNER_TEMP/flutter/bin/flutter" ]; then
+            curl -fsSL --retry 3 -o "$RUNNER_TEMP/sdk.tar.xz" https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_3.50.3-stable.tar.xz
+            echo "2e33e549e2dc61593bad95296ca55da2bae072c2d84e9c010d80a982037364ce  $RUNNER_TEMP/sdk.tar.xz" | sha256sum -c -
+            tar -xf "$RUNNER_TEMP/sdk.tar.xz" -C "$RUNNER_TEMP"
+          fi
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Cache Android packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ env.PUB_CACHE }}
+          key: pub-linux-3.50.3-${{ hashFiles('pubspec.lock') }}
+      - name: Cache Gradle dependencies and build results
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.gradle/wrapper/dists
+            ~/.gradle/caches/modules-2
+            ~/.gradle/caches/build-cache-1
+          key: gradle-linux-jdk21-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle.properties', 'android/gradle/wrapper/gradle-wrapper.properties', 'pubspec.lock') }}
       - name: Resolve locked packages
         run: flutter pub get --enforce-lockfile
       - name: Build universal Android test APK
         run: |
-          $env:JAVA_HOME = $env:JAVA_HOME_21_X64
-          flutter config --jdk-dir "$env:JAVA_HOME"
-          Add-Content android/gradle.properties "`nkotlin.incremental=false"
-          Add-Content android/gradle.properties "ostoslistaPhoneTest=true"
-          # Regenerate plugin registration for release mode, excluding dev plugins.
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          flutter config --jdk-dir "$JAVA_HOME"
+          printf '\nostoslistaPhoneTest=true\norg.gradle.caching=true\n' >> android/gradle.properties
           flutter build apk --release --build-name=0.1.0-test --build-number=${{ github.run_number }}
+          git diff --exit-code -- pubspec.lock
       - name: Verify APK signature, package and native libraries
+        shell: pwsh
         run: |
           $env:JAVA_HOME = $env:JAVA_HOME_21_X64
           $tools = Get-ChildItem "$env:ANDROID_HOME/build-tools" -Directory |
@@ -89,9 +151,9 @@ jobs:
             Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
           $apk = 'Ostoslista-Android-test.apk'
           Copy-Item build/app/outputs/flutter-apk/app-release.apk $apk
-          & "$tools/apksigner.bat" verify --verbose --print-certs $apk
+          & "$tools/apksigner" verify --verbose --print-certs $apk
           if ($LASTEXITCODE) { throw 'Signature verification failed' }
-          $info = & "$tools/aapt.exe" dump badging $apk
+          $info = & "$tools/aapt" dump badging $apk
           if ($LASTEXITCODE -or !($info -match "^package: name='fi\.ostoslista\.ostoslista\.test'") -or
               ($info -match '^application-debuggable')) { throw 'Unexpected Android package' }
           $info | Select-String '^(package:|sdkVersion:|targetSdkVersion:|native-code:|launchable-activity:)'
