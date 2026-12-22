@@ -81,7 +81,10 @@ void main() {
     await tester.enterText(find.byKey(const Key('group-name')), 'Testiryhmä');
     await tester.pumpAndSettle();
     await tap(find.text('Lisää valikoimasta'));
-    await tap(find.text('Banaani').last);
+    await tester.enterText(find.byKey(const Key('catalogue-search')), '110854467');
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pumpAndSettle();
+    await tap(find.byKey(const Key('product-110854467')));
     await tap(find.byTooltip('Kasvata määrää'));
     await tap(find.text('Vahvista valinta'));
     await tap(find.text('Tallenna ryhmäpohja'));
@@ -122,7 +125,7 @@ void main() {
     if (fixtureDir.isNotEmpty) {
       expect(find.descendant(of: find.byType(ProductImage), matching: find.byType(Image)), findsWidgets);
     }
-    await tester.tap(find.text('A-Testi').last);
+    await tester.tap(find.byKey(const Key('product-900000002')));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Kasvata määrää'));
     await tester.pumpAndSettle();
@@ -152,7 +155,7 @@ void main() {
     await tester.enterText(search, 'myLLyn');
     await tester.pump(const Duration(milliseconds: 350));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Makaroni').last);
+    await tester.tap(find.byKey(const Key('product-100000646')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Muista valinta'));
     await tester.pumpAndSettle();

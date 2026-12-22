@@ -84,10 +84,14 @@ class _PickerState extends State<_Picker> {
   Widget option(Product p) {
     final active = selected?.id == p.id;
     return Material(
+      key: ValueKey('product-${p.id}'),
       color: active ? const Color(0xffe6f4ea) : Colors.white,
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
-        onTap: () => setState(() => selected = p),
+        onTap: () {
+          FocusScope.of(context).unfocus();
+          setState(() => selected = p);
+        },
         child: Padding(padding: const EdgeInsets.all(10), child: Row(children: [
           ProductImage(widget.catalogue, p),
           const SizedBox(width: 12),
@@ -107,7 +111,9 @@ class _PickerState extends State<_Picker> {
   Widget build(BuildContext context) => Dialog(
     insetPadding: const EdgeInsets.all(12),
     child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 570, maxHeight: 660),
-      child: Padding(padding: const EdgeInsets.all(16), child: Column(children: [
+      child: LayoutBuilder(builder: (context, bounds) => SingleChildScrollView(
+        child: SizedBox(height: bounds.maxHeight < 540 ? 540 : bounds.maxHeight,
+          child: Padding(padding: const EdgeInsets.all(16), child: Column(children: [
         Row(children: [
           const Expanded(child: Text('Valitse kauppatuote',
               style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
@@ -157,7 +163,7 @@ class _PickerState extends State<_Picker> {
               IconButton(tooltip: 'Kasvata määrää', icon: const Icon(Icons.add),
                 onPressed: count >= 999 ? null : () => setState(() => count++)),
             ]),
-            FilledButton(onPressed: selected == null ? null : () =>
+            FilledButton(key: const Key('confirm-product'), onPressed: selected == null ? null : () =>
               Navigator.pop<Choice>(context, (product: selected!, count: count, rememberTerm: remember ? original : null)),
               child: const Text('Vahvista valinta')),
           ]),
@@ -166,6 +172,8 @@ class _PickerState extends State<_Picker> {
             Navigator.pop<Choice>(context, (product: selected!, count: 1, rememberTerm: widget.term)),
             child: const Text('Tallenna valinta')),
       ])),
+        ),
+      )),
     ),
   );
 }
