@@ -1,7 +1,7 @@
 name: Windows
 on:
   push:
-    branches: [main, feature/chunk-2b, feature/chunk-3b, feature/chunk-3c, feature/chunk-4b, feature/chunk-4c, feature/chunk-4d, feature/chunk-5a, feature/chunk-5b, feature/chunk-6a, feature/chunk-6b]
+    branches: [main, feature/chunk-2b, feature/chunk-3b, feature/chunk-3c, feature/chunk-4b, feature/chunk-4c, feature/chunk-4d, feature/chunk-5a, feature/chunk-5b, feature/chunk-6a, feature/chunk-6b, feature/chunk-7a]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -73,9 +73,39 @@ jobs:
           "$env:RUNNER_TEMP\flutter\bin" >> $env:GITHUB_PATH
       - name: Resolve locked packages
         run: flutter pub get --enforce-lockfile
-      - name: Compile Android sharing and import
+      - name: Build universal Android test APK
         run: |
           $env:JAVA_HOME = $env:JAVA_HOME_21_X64
           flutter config --jdk-dir "$env:JAVA_HOME"
           Add-Content android/gradle.properties "`nkotlin.incremental=false"
-          flutter build apk --debug --no-pub
+          Add-Content android/gradle.properties "ostoslistaPhoneTest=true"
+          flutter build apk --release --no-pub --build-name=0.1.0-test --build-number=${{ github.run_number }}
+      - name: Verify APK signature, package and native libraries
+        run: |
+          $env:JAVA_HOME = $env:JAVA_HOME_21_X64
+          $tools = Get-ChildItem "$env:ANDROID_HOME/build-tools" -Directory |
+            Where-Object { $_.Name -match '^\d+\.\d+\.\d+$' } |
+            Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
+          $apk = 'Ostoslista-Android-test.apk'
+          Copy-Item build/app/outputs/flutter-apk/app-release.apk $apk
+          & "$tools/apksigner.bat" verify --verbose --print-certs $apk
+          if ($LASTEXITCODE) { throw 'Signature verification failed' }
+          $info = & "$tools/aapt.exe" dump badging $apk
+          if ($LASTEXITCODE -or !($info -match "^package: name='fi\.ostoslista\.ostoslista\.test'") -or
+              ($info -match '^application-debuggable')) { throw 'Unexpected Android package' }
+          $info | Select-String '^(package:|sdkVersion:|targetSdkVersion:|native-code:|launchable-activity:)'
+          $zip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path $apk).Path)
+          try {
+            foreach ($abi in 'armeabi-v7a','arm64-v8a','x86_64') {
+              foreach ($lib in 'libflutter.so','libapp.so') {
+                if (!$zip.GetEntry("lib/$abi/$lib")) { throw "Missing $abi/$lib" }
+              }
+            }
+          } finally { $zip.Dispose() }
+          Get-FileHash $apk | Format-List
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Ostoslista-Android-test
+          path: Ostoslista-Android-test.apk
+          if-no-files-found: error
+          retention-days: 30

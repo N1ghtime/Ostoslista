@@ -186,3 +186,20 @@ list (id, title, updatedMicros, items and groups), optional photo (listId
 and base64) and a final end marker. Product IDs are strings. List and
 template IDs are local to the source backup. The writer compares SHA-256
 of the outgoing compressed bytes with a readback before publishing.
+
+### Android phone test (7A)
+
+Download **Ostoslista-Android-test** from a successful GitHub Actions run.
+Extract the ZIP and open the same APK on both phones. The universal release
+build uses a temporary runner test signature and package
+`fi.ostoslista.ostoslista.test`. It is for testing only. A later run may
+require uninstalling first, which deletes local data including recovery copies.
+Export to a separate location before uninstalling. Windows handles handwriting
+recognition. Android supports attaching photos and entering products manually.
+
+To check sharing, save a distinctive group with quantities on phone A and
+a different group on B. Share a settings-only backup from A following the
+instructions above. Cancel the preview on B once to check nothing changes.
+Repeat and merge, then check both groups after restarting. Change a quantity
+on B's template and import again to check the conflict choice. Test replacement
+only with disposable data and check that the dated recovery copy restores B.
