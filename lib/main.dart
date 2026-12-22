@@ -85,9 +85,9 @@ class _EditorState extends State<Editor> {
       ..showSnackBar(SnackBar(content: Text(text)));
   }
 
-  void save(List<Entry> updated, [String? name]) {
+  void save(List<Entry> updated, [String? name, Map<String,String> choices = const {}]) {
     try {
-      db.save(id, name ?? title, updated);
+      db.saveReview(id, name ?? title, updated, const {}, choices);
       setState(() {
         title = name ?? title;
         items = updated;
@@ -97,16 +97,18 @@ class _EditorState extends State<Editor> {
     }
   }
 
-  void add(Entry row) {
+  void add(Entry row, [String? rememberTerm]) {
+    final choices = <String,String>{if (rememberTerm != null) rememberTerm: row.id!};
     final index = items.indexWhere((e) => row.id != null && e.id == row.id);
     if (index < 0) {
-      save([...items, row]);
+      save([...items, row], null, choices);
     } else {
       if (items[index].count + row.count > 999) {
         message('Yhteismäärä ylittää 999 kappaletta.');
         return;
       }
-      quantity(index, items[index].count + row.count);
+      final old = items[index];
+      save([...items]..[index] = Entry(old.name, old.count + row.count, old.id), null, choices);
     }
   }
 
@@ -171,6 +173,23 @@ class _EditorState extends State<Editor> {
               update(() {});
             },
           ),
+          const Text('Omat tuotevalinnat'),
+          if (db.preferences.isEmpty) const Text('Ei muistettuja valintoja'),
+          for (final pair in db.preferences.entries)
+            ListTile(
+              title: Text(pair.key),
+              subtitle: Text(db.catalogue.resolve(pair.value)?.name ?? 'Ei saatavilla – valitse uusi tuote'),
+              onTap: () async {
+                final current = db.preferred(pair.key);
+                final choice = await chooseProduct(ctx, db.catalogue, term: pair.key,
+                    current: current, preferred: current, editing: true);
+                if (choice != null && ctx.mounted) {
+                  update(() => db.rememberProduct(pair.key, choice.product.id));
+                }
+              },
+              trailing: IconButton(tooltip: 'Unohda valinta', icon: const Icon(Icons.delete_outline),
+                onPressed: () => update(() => db.forgetProduct(pair.key))),
+            ),
           if (Platform.isWindows) ...[
             ListTile(
               title: const Text('Tuo tuoteluettelo (JSON)'),
@@ -217,11 +236,11 @@ class _EditorState extends State<Editor> {
   Future<void> reviewPhoto() async {
     final target = id;
     final bytes = photo!;
-    final results = recognize(bytes, db.spellings);
+    final results = recognize(bytes, db.spellings, db.preferred);
     final result = await showDialog<Reviewed>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => Review(catalogue: db.catalogue, photo: bytes, results: results),
+      builder: (_) => Review(preferred: db.preferred, catalogue: db.catalogue, photo: bytes, results: results),
     );
     if (!mounted || id != target || result == null) return;
     final updated = [...items];
@@ -239,7 +258,7 @@ class _EditorState extends State<Editor> {
       }
     }
     try {
-      db.saveReview(id, title, updated, result.corrections);
+      db.saveReview(id, title, updated, result.corrections, result.choices);
       setState(() => items = updated);
     } catch (_) {
       message('Listan ja korjausten tallennus epäonnistui.');
@@ -352,7 +371,10 @@ class _EditorState extends State<Editor> {
     OutlinedButton(onPressed: () async {
       final target = id;
       final product = await chooseProduct(context, db.catalogue);
-      if (mounted && target == id && product != null) add(Entry.product(product.product, product.count));
+      if (mounted && target == id && product != null) {
+        add(Entry(product.rememberTerm ?? product.product.name, product.count, product.product.id),
+            product.rememberTerm);
+      }
     }, child: const Text('Selaa tuoteluetteloa')),
     for (final p in db.catalogue.page(0, 5)) Card(
       margin: const EdgeInsets.symmetric(vertical: 3), elevation: 0, color: Colors.white,
@@ -367,7 +389,7 @@ class _EditorState extends State<Editor> {
   void submit(String value) {
     final text = value.trim();
     if (text.isEmpty) return;
-    add(Entry(text, 1));
+    add(Entry(text, 1, db.preferred(text)?.id));
     input.clear();
   }
 
@@ -375,7 +397,7 @@ class _EditorState extends State<Editor> {
     final target = id;
     final old = items[i];
     final choice = await chooseProduct(context, db.catalogue,
-        term: old.name, current: db.catalogue.resolve(old.id), count: old.count);
+        term: old.name, preferred: db.preferred(old.name), current: db.catalogue.resolve(old.id), count: old.count);
     if (!mounted || target != id || choice == null || i >= items.length || items[i] != old) return;
     final next = [...items]..removeAt(i);
     final index = next.indexWhere((e) => e.id == choice.product.id);
@@ -389,7 +411,9 @@ class _EditorState extends State<Editor> {
       }
       next[index] = Entry(next[index].name, total, choice.product.id);
     }
-    save(next);
+    save(next, null, {
+      if (choice.rememberTerm != null) choice.rememberTerm!: choice.product.id,
+    });
   }
 
   Widget line(int i) {
@@ -408,13 +432,15 @@ class _EditorState extends State<Editor> {
           Text(p?.name ?? entry.name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
           if (p == null) const Text('Vain omalla listalla', style: TextStyle(color: Color(0xff994019)))
           else if (showPacks) Text(p.pack, style: const TextStyle(color: pine)),
+          if (p != null && db.preferred(entry.name)?.id == p.id)
+            Text('★ ${entry.name}', style: const TextStyle(color: pine)),
           const Text('Valitse tuote ›', style: TextStyle(color: pine, fontSize: 12)),
         ])),
           ]))),
         Row(mainAxisSize: MainAxisSize.min, children: [
           if (p == null) IconButton(tooltip: 'Muokkaa tuotetta', icon: const Icon(Icons.edit_outlined), onPressed: () async {
             final name = await ask('Muokkaa tuotetta', entry.name);
-            if (name != null && mounted) save([...items]..[i] = Entry(name, entry.count));
+            if (name != null && mounted) save([...items]..[i] = Entry(name, entry.count, db.preferred(name)?.id));
           }),
           IconButton(tooltip: 'Vähennä', onPressed: entry.count == 1 ? null : () => quantity(i, entry.count - 1), icon: const Icon(Icons.remove)),
           Text('${entry.count} kpl'),

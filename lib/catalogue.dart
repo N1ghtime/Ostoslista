@@ -104,7 +104,7 @@ class Catalogue {
     }
   }
 
-  List<Product> search(String query, int offset, int limit) {
+  List<Product> search(String query, int offset, int limit, {String? preferredId}) {
     final term = query.toLowerCase().trim();
     if (term.isEmpty) return page(offset, limit);
     final words = term.split(RegExp(r'\s+')).toSet().toList();
@@ -119,9 +119,9 @@ class Catalogue {
             coalesce(category,'') || ' ' || coalesce(ean,'') || ' ' || sok_id,
             'Ä','ä'),'Ö','ö'),'Å','å')) AS haystack
         FROM products WHERE active=1 AND unit='KPL'
-      ) WHERE $filter
-      ORDER BY title=? DESC, instr(title,?)=1 DESC, title,sok_id LIMIT ? OFFSET ?
-    ''', [...words,term,term,limit,offset]).map(_product).toList();
+      ) WHERE sok_id=? OR ($filter)
+      ORDER BY sok_id=? DESC, title=? DESC, instr(title,?)=1 DESC, title,sok_id LIMIT ? OFFSET ?
+    ''', [preferredId,...words,preferredId,term,term,limit,offset]).map(_product).toList();
   }
 
   int existing(ImportBatch batch) {

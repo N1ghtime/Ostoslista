@@ -93,3 +93,23 @@ For offline pictures, set imageRef to a data URI such as
 Use small PNG, JPEG or WebP images you have permission to use.
 Missing, unsupported or invalid images show an icon. External URLs
 and file paths are never fetched. No retailer images or prices are bundled.
+
+### Personal product choices
+
+Open a list item, choose a product and tick **Muista valinta** before
+confirming. The displayed key is the original list term, even if you
+refine the search. From the standalone catalogue, the current query
+(or product name for an empty query) is the key. Leaving the box off
+makes a one-time choice without overwriting an existing preference.
+
+New manual entries and photo suggestions match saved terms after
+case and whitespace normalization. Photo recognition applies spelling
+corrections first. Counts come from the current list or scan. Unchecked
+photo rows stay unchecked. Photo choices are saved only with the final
+list confirmation. No matches are guessed for unfamiliar terms.
+
+In **Asetukset → Omat tuotevalinnat**, tap a term to replace its
+preferred product or use **Unohda valinta**. These changes apply to
+future matches. Inactive, missing or weight-only products are left
+unlinked until a usable product is available. Preferences stay in
+the personal SQLite database, separate from the product catalogue.

@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'lists.dart';
 import 'catalogue_ui.dart';
 
-typedef Reviewed = ({List<Entry> entries, Map<String, String> corrections});
+typedef Reviewed = ({List<Entry> entries, Map<String, String> corrections, Map<String, String> choices});
 
 String spellingKey(String raw) => raw.toLowerCase()
     .replaceFirst(RegExp(r'^[•.·\s]+'), '')
@@ -16,6 +16,7 @@ class Suggestion {
   Suggestion(this.raw, this.name, this.amount, this.include) : initial = name;
   String initial;
   int countRevision = 0;
+  String? rememberTerm;
   bool remember = false;
   bool learned = false;
   bool get canLearn => product == null && include && entry != null &&
@@ -42,7 +43,8 @@ class Suggestion {
   }
 }
 
-Future<List<Suggestion>> recognize(Uint8List bytes, Map<String, String> corrections) async {
+Future<List<Suggestion>> recognize(Uint8List bytes, Map<String, String> corrections,
+    [Product? Function(String)? preferred]) async {
   const testDir = String.fromEnvironment('OCR_TEST_DIR');
   final dir = testDir.isNotEmpty ? testDir : '${File(Platform.resolvedExecutable).parent.path}/ocr';
   final process = await Process.start('$dir/python.exe', ['-X', 'utf8', '$dir/engine.py'],
@@ -56,10 +58,13 @@ Future<List<Suggestion>> recognize(Uint8List bytes, Map<String, String> correcti
     await errors;
     final result = await output;
     if (code != 0) throw const FormatException();
-    return [
-      for (final row in jsonDecode(result) as List)
-        Suggestion(row['raw'], row['name'], row['count'].toString(), row['selected'])..apply(corrections),
-    ];
+    final suggestions = <Suggestion>[];
+    for (final row in jsonDecode(result) as List) {
+      final suggestion = Suggestion(row['raw'], row['name'], row['count'].toString(), row['selected'])..apply(corrections);
+      suggestion.product = preferred?.call(suggestion.name);
+      suggestions.add(suggestion);
+    }
+    return suggestions;
   } finally {
     process.kill();
   }
@@ -67,7 +72,8 @@ Future<List<Suggestion>> recognize(Uint8List bytes, Map<String, String> correcti
 
 class Review extends StatefulWidget {
   final Catalogue catalogue;
-  const Review({super.key, required this.catalogue, required this.photo, required this.results});
+  final Product? Function(String) preferred;
+  const Review({super.key, required this.preferred, required this.catalogue, required this.photo, required this.results});
   final Uint8List photo;
   final Future<List<Suggestion>> results;
 
@@ -105,6 +111,8 @@ class _ReviewState extends State<Review> {
         ]),
         if (row.include && row.entry == null)
           const Text('Anna nimi ja määrä 1–999.'),
+        if (product != null && (row.rememberTerm != null || widget.preferred(row.name)?.id == product.id))
+          Text('★ ${row.name} → ${product.name}'),
         if (row.learned && row.name == row.initial && product == null)
           const Text('Muistettu korjaus'),
         if (row.canLearn)
@@ -121,11 +129,11 @@ class _ReviewState extends State<Review> {
                 final n = int.tryParse(row.amount);
                 if (n == null || n < 1 || n > 999) return;
                 final p = await chooseProduct(context, widget.catalogue,
-                    term: row.name, current: product, count: n);
+                    term: row.name, preferred: widget.preferred(row.name), current: product, count: n);
                 if (p == null || !mounted) return;
                 setState(() {
                   row.product = p.product;
-                  row.remember = false;
+                  row.rememberTerm = p.rememberTerm;
                   row.amount = p.count.toString();
                   row.countRevision++;
                   row.include = true;
@@ -134,7 +142,7 @@ class _ReviewState extends State<Review> {
               child: Text(product == null ? 'Valitse kauppatuote ▾' : 'Vaihda tuotetta'),
             ),
           if (product != null)
-            TextButton(onPressed: () => setState(() => row.product = null),
+            TextButton(onPressed: () => setState(() { row.product = null; row.rememberTerm = null; }),
               child: Text('${product.pack}  × Poista linkitys')),
         ]),
       ]),
@@ -171,9 +179,13 @@ class _ReviewState extends State<Review> {
             SafeArea(child: Padding(padding: const EdgeInsets.all(12), child: FilledButton(
               onPressed: valid ? () => Navigator.pop<Reviewed>(context, (
                 entries: [for (final r in chosen) r.entry!],
+                choices: {
+                  for (final r in chosen)
+                    if (r.rememberTerm != null && r.product != null) r.rememberTerm!: r.product!.id,
+                },
                 corrections: {
                   for (final r in chosen)
-                    if (r.canLearn && r.remember) spellingKey(r.raw): r.name.trim(),
+                    if (r.remember && r.name.trim() != r.initial && r.name.trim().isNotEmpty) spellingKey(r.raw): r.name.trim(),
                 },
               )) : null,
               child: Text('Lisää listalle (${chosen.length})'),

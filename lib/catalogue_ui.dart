@@ -4,7 +4,7 @@ import 'package:file_selector_platform_interface/file_selector_platform_interfac
 import 'package:material_ui/material_ui.dart';
 import 'catalogue.dart';
 
-typedef Choice = ({Product product, int count});
+typedef Choice = ({Product product, int count, String? rememberTerm});
 
 class ProductImage extends StatelessWidget {
   const ProductImage(this.catalogue, this.product, {super.key});
@@ -26,12 +26,14 @@ class ProductImage extends StatelessWidget {
 }
 
 Future<Choice?> chooseProduct(BuildContext context, Catalogue catalogue,
-    {String term = '', Product? current, int count = 1}) =>
+    {String term = '', Product? current, Product? preferred, int count = 1, bool editing = false}) =>
     showDialog<Choice>(context: context, builder: (_) =>
-      _Picker(catalogue, term, current, count));
+      _Picker(catalogue, term, current, count, preferred, editing));
 
 class _Picker extends StatefulWidget {
-  const _Picker(this.catalogue, this.term, this.current, this.count);
+  const _Picker(this.catalogue, this.term, this.current, this.count, this.preferred, this.editing);
+  final Product? preferred;
+  final bool editing;
   final Catalogue catalogue;
   final String term;
   final Product? current;
@@ -44,6 +46,9 @@ class _PickerState extends State<_Picker> {
   late final query = TextEditingController(text: widget.term);
   late Product? selected = widget.current;
   late int count = widget.count;
+  bool remember = false;
+  String get original => widget.term.trim().isNotEmpty ? widget.term.trim()
+      : query.text.trim().isNotEmpty ? query.text.trim() : selected?.name ?? '';
   static const size = 20;
   int offset = 0;
   late List<Product> rows;
@@ -58,7 +63,8 @@ class _PickerState extends State<_Picker> {
   void load(int start) {
     timer?.cancel();
     offset = start;
-    rows = widget.catalogue.search(query.text, start, size + 1);
+    final pin = query.text.trim() == widget.term.trim() ? widget.preferred?.id : null;
+    rows = widget.catalogue.search(query.text, start, size + 1, preferredId: pin);
   }
 
   void refresh([String? value]) {
@@ -84,6 +90,7 @@ class _PickerState extends State<_Picker> {
           ProductImage(widget.catalogue, p),
           const SizedBox(width: 12),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if (widget.preferred?.id == p.id) const Text('★ Oma valinta'),
             Text(p.name, style: const TextStyle(fontWeight: FontWeight.w600)),
             Text(p.pack),
           ])),
@@ -130,6 +137,15 @@ class _PickerState extends State<_Picker> {
         const Divider(),
         if (selected != null)
           Text('${selected!.name} · ${selected!.pack}', maxLines: 2, overflow: TextOverflow.ellipsis),
+        if (selected != null && !widget.editing)
+          CheckboxListTile(
+            dense: true,
+            title: const Text('Muista valinta'),
+            subtitle: Text(original, maxLines: 1, overflow: TextOverflow.ellipsis),
+            value: remember,
+            onChanged: (v) => setState(() => remember = v!),
+          ),
+        if (!widget.editing)
         Wrap(alignment: WrapAlignment.center, crossAxisAlignment: WrapCrossAlignment.center,
           spacing: 12, children: [
             Row(mainAxisSize: MainAxisSize.min, children: [
@@ -140,9 +156,13 @@ class _PickerState extends State<_Picker> {
                 onPressed: count >= 999 ? null : () => setState(() => count++)),
             ]),
             FilledButton(onPressed: selected == null ? null : () =>
-              Navigator.pop<Choice>(context, (product: selected!, count: count)),
+              Navigator.pop<Choice>(context, (product: selected!, count: count, rememberTerm: remember ? original : null)),
               child: const Text('Vahvista valinta')),
           ]),
+        if (widget.editing)
+          FilledButton(onPressed: selected == null ? null : () =>
+            Navigator.pop<Choice>(context, (product: selected!, count: 1, rememberTerm: widget.term)),
+            child: const Text('Tallenna valinta')),
       ])),
     ),
   );

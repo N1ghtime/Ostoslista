@@ -40,6 +40,7 @@ class Lists {
  db.execute('CREATE TABLE IF NOT EXISTS lists(id INTEGER PRIMARY KEY, title TEXT NOT NULL, items TEXT NOT NULL, photo BLOB, updated INTEGER NOT NULL)');
  db.execute('CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)');
  db.execute('CREATE TABLE IF NOT EXISTS spellings(source TEXT PRIMARY KEY, replacement TEXT NOT NULL)');
+ db.execute('CREATE TABLE IF NOT EXISTS preferences(term TEXT PRIMARY KEY, sok_id TEXT NOT NULL)');
  if(all.isEmpty) create('Ostoslista');
  }
  Map<String,String> get spellings => {
@@ -49,12 +50,39 @@ class Lists {
 
  void forget(String key) => db.execute('DELETE FROM spellings WHERE source=?', [key]);
 
- void saveReview(int id, String title, List<Entry> items, Map<String,String> changes) {
+ String _key(String term) => term.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+
+ Map<String,String> get preferences => {
+   for (final row in db.select('SELECT * FROM preferences ORDER BY term'))
+     row['term'] as String: row['sok_id'] as String,
+ };
+
+ Product? preferred(String term) {
+   final row = db.select('SELECT sok_id FROM preferences WHERE term=?', [_key(term)]).firstOrNull;
+   return catalogue.resolve(row?['sok_id'] as String?);
+ }
+
+ void rememberProduct(String term, String productId) {
+   final key = _key(term);
+   if (key.isEmpty || catalogue.resolve(productId) == null) {
+     throw ArgumentError('Invalid preference');
+   }
+   db.execute('INSERT OR REPLACE INTO preferences VALUES(?,?)', [key,productId]);
+ }
+
+ void forgetProduct(String term) =>
+     db.execute('DELETE FROM preferences WHERE term=?', [_key(term)]);
+
+ void saveReview(int id, String title, List<Entry> items, Map<String,String> changes,
+     [Map<String,String> choices = const {}]) {
    db.execute('BEGIN');
    try {
      save(id, title, items);
      for (final change in changes.entries) {
        db.execute('INSERT OR REPLACE INTO spellings VALUES(?,?)', [change.key, change.value]);
+     }
+     for (final choice in choices.entries) {
+       rememberProduct(choice.key, choice.value);
      }
      db.execute('COMMIT');
    } catch (_) {
