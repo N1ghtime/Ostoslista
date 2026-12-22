@@ -98,7 +98,7 @@ class _EditorState extends State<Editor> {
   }
 
   void add(Entry row, [String? rememberTerm]) {
-    final choices = <String,String>{if (rememberTerm != null) rememberTerm: row.id!};
+    final choices = rememberTerm == null ? <String, String>{} : {rememberTerm: row.id!};
     final index = items.indexWhere((e) => row.id != null && e.id == row.id);
     if (index < 0) {
       save([...items, row], null, choices);
