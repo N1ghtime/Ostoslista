@@ -1,7 +1,7 @@
 name: Windows
 on:
   push:
-    branches: [main, feature/chunk-2b, feature/chunk-3b, feature/chunk-3c, feature/chunk-4b, feature/chunk-4c, feature/chunk-4d, feature/chunk-5a]
+    branches: [main, feature/chunk-2b, feature/chunk-3b, feature/chunk-3c, feature/chunk-4b, feature/chunk-4c, feature/chunk-4d, feature/chunk-5a, feature/chunk-5b]
   pull_request:
     branches: [main]
   workflow_dispatch:

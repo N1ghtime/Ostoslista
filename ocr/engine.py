@@ -60,7 +60,7 @@ def scan(image):
         rows.append((x, y, w, h, texts))
 
     headers = {'MAITO', 'HEVI', 'LIHA', 'TEOLLINEN', 'LAPSET', 'PAKASTE',
-               'PAKASTEET', 'KUIVAT', 'JUOMAT', 'KALA JA LIHA', 'MUUT'}
+               'RUOAT', 'RYHMÄT', 'ATERIAT', 'PAKASTEET', 'KUIVAT', 'JUOMAT', 'KALA JA LIHA', 'MUUT'}
     # Reverse-side print tends to disappear in the enhanced view.
     # Compare against this page's contrast to retain faint pages.
     def contrast(row):
@@ -118,7 +118,7 @@ def scan(image):
         if not confident:
             word = re.sub(r'\d+ *[xX×]?$', '', raw).strip('• .-')
         if word:
-            yield dict(raw=raw, name='konetiskitabletit' if word == 'konetiskitbl' else word,
+            yield dict(raw=raw, variants=variants, name='konetiskitabletit' if word == 'konetiskitbl' else word,
                        count=1 if count is None else count,
                        selected=confident and (word != "maito" or raw.islower() or count is not None) and x+w < image.shape[1]-2)
 

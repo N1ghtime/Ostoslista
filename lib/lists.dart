@@ -154,10 +154,13 @@ class Lists {
      db.execute('DELETE FROM preferences WHERE term=?', [_key(term)]);
 
  void saveReview(int id, String title, List<Entry> items, Map<String,String> changes,
-     [Map<String,String> choices = const {}]) {
+     [Map<String,String> choices = const {}, List<ShoppingGroup>? copies]) {
    db.execute('BEGIN');
    try {
      save(id, title, items);
+     if (copies != null) {
+       db.execute('INSERT OR REPLACE INTO list_groups VALUES(?,?)', [id,jsonEncode(copies)]);
+     }
      for (final change in changes.entries) {
        db.execute('INSERT OR REPLACE INTO spellings VALUES(?,?)', [change.key, change.value]);
      }

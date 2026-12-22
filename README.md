@@ -129,3 +129,19 @@ template leaves existing copies intact. Checkout combines identical SOK
 IDs across standalone items and groups, shows unlinked items separately
 and blocks totals above 999. Groups and templates stay in the local user
 database. No catalogue download or account sign-in is required.
+
+
+### Recognizing groups from photos (Windows)
+
+Write a saved group name on one line, optionally followed by a count
+(e.g. Tortillat 2 or Tortillat 2x). Review shows a matching group and its
+multiplied contents. Confirming adds an editable list copy and keeps
+the template unchanged. Use **Käsittele tuotteena** to keep an ordinary
+item or **Valitse ryhmä** to choose a template manually. Closing review
+discards pending additions. No group labels are sent to a service.
+
+Matching uses the local OCR readings or a remembered spelling, ignoring
+case, spaces and hyphens. Similar spellings require review, as do
+duplicates and conflicts with saved product choices. Names split into
+multiple OCR regions may require manual selection. Avoid department
+headings and names ending in digits, which can be treated as counts.

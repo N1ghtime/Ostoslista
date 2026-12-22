@@ -126,6 +126,32 @@ void main() {
 
   const dir = String.fromEnvironment('OCR_TEST_DIR');
   if (dir.isNotEmpty) {
+    testWidgets('scan a group, review totals and append independent copy', (tester) async {
+      final db = Lists(':memory:');
+      addTearDown(db.close);
+      db.saveTemplate(ShoppingGroup('🌮', 'Tortillat',
+          [Entry.product(products.first, 3), const Entry('Salaatti', 1)]));
+      db.save(db.current, 'Test', [Entry.product(products.first, 1)]);
+      db.photo(db.current, File('$dir/../group.png').readAsBytesSync());
+      await tester.pumpWidget(MainApp(lists: db));
+      await tester.pumpAndSettle();
+      final scan = find.text('Tunnista tuotteet');
+      await tester.ensureVisible(scan);
+      await tester.tap(scan);
+      await tester.pumpAndSettle(const Duration(milliseconds: 100),
+          EnginePhase.sendSemanticsUpdate, const Duration(minutes: 2));
+      expect(find.text('6 × Kevytmaito'), findsOneWidget);
+      expect(find.textContaining('2 × Salaatti'), findsOneWidget);
+      expect(db.groups(db.current), isEmpty);
+      await tester.tap(find.text('Lisää listalle (1)'));
+      await tester.pumpAndSettle();
+      final imported = db.groups(db.current);
+      expect(imported.single.batches, 2);
+      expect(db.templates.values.single.batches, 1);
+      expect(db.read(db.current).items.length, 1);
+      expect(checkoutItems(db.read(db.current).items, imported).first.count, 7);
+    });
+
     testWidgets('recognize, edit and confirm a local photo', (tester) async {
       final db = Lists(':memory:');
       addTearDown(db.close);

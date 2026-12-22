@@ -22,3 +22,7 @@ rows = read(page)
 print(rows)
 assert any(row['name'] == 'banaani' and row['count'] == 3 and row['selected'] for row in rows)
 cv2.imwrite(str(Path(sys.executable).parent.parent / 'fixture.png'), page)
+
+page.fill(255)
+cv2.putText(page, 'Tortillat 2', (80, 260), cv2.FONT_HERSHEY_SIMPLEX, 3, (20, 20, 20), 6)
+cv2.imwrite(str(Path(sys.executable).parent.parent / 'group.png'), page)

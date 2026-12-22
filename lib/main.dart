@@ -239,11 +239,12 @@ class _EditorState extends State<Editor> {
   Future<void> reviewPhoto() async {
     final target = id;
     final bytes = photo!;
-    final results = recognize(bytes, db.spellings, db.preferred);
+    final templates = db.templates.values.toList();
+    final results = recognize(bytes, db.spellings, db.preferred, templates);
     final result = await showDialog<Reviewed>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => Review(preferred: db.preferred, catalogue: db.catalogue, photo: bytes, results: results),
+      builder: (_) => Review(templates: templates, preferred: db.preferred, catalogue: db.catalogue, photo: bytes, results: results),
     );
     if (!mounted || id != target || result == null) return;
     final updated = [...items];
@@ -260,9 +261,17 @@ class _EditorState extends State<Editor> {
         updated[i] = Entry(row.name, n, row.id);
       }
     }
+    final copies = [...groups, ...result.groups];
+    if (checkoutItems(updated, copies).any((e) => e.count > 999)) {
+      message('Yhdistetty määrä ylittää 999 kappaletta. Mitään ei lisätty.');
+      return;
+    }
     try {
-      db.saveReview(id, title, updated, result.corrections, result.choices);
-      setState(() => items = updated);
+      db.saveReview(id, title, updated, result.corrections, result.choices, copies);
+      setState(() {
+        items = updated;
+        groups = copies;
+      });
     } catch (_) {
       message('Listan ja korjausten tallennus epäonnistui.');
     }
