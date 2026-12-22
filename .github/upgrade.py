@@ -61,9 +61,20 @@ page = Image.new("RGB", (960, 480), (160, 240, 218))
 font = ImageFont.truetype("DejaVuSans.ttf", 62)
 ImageDraw.Draw(page).text((90, 160), "Banaani 3", fill="darkblue", font=font)
 page.save("list.png")
-adb("push", "list.png", "/sdcard/Pictures/list.png")
+# Register with MediaStore directly. A file pushed to storage alone is
+# sometimes invisible to the Android 14 system photo picker.
+media = "content://media/external/images/media"
+adb("shell", "content", "insert", "--uri", media, "--bind", "_display_name:s:list.png",
+    "--bind", "mime_type:s:image/png", "--bind", "relative_path:s:Pictures/")
+query = adb("shell", "content", "query", "--uri", media, "--projection", "_id:_display_name")
+print(query)
+match = re.search(r"_id=(\d+), _display_name=list.png", query)
+if match:
+    subprocess.run(["adb", "shell", "content", "write", "--uri", media + "/" + match[1]],
+                   input=open("list.png", "rb").read(), check=True)
+adb("push", "list.png", "/sdcard/Download/list.png")
 adb("shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
-    "-d", "file:///sdcard/Pictures/list.png")
+    "-d", "file:///sdcard/Download/list.png")
 adb("shell", "wm", "size", "1400x2600")
 adb("shell", "wm", "density", "240")
 time.sleep(3)
@@ -79,7 +90,14 @@ for attempt in range(12):
         break
     time.sleep(2)
 else:
-    tap(find("list.png"))
+    tap(find("More options"))
+    tap(find("Browse"))
+    try:
+        tap(find("list.png"))
+    except RuntimeError:
+        tap(find("Show roots"))
+        tap(find("Downloads"))
+        tap(find("list.png"))
 find("Tarkista ehdotukset")
 find("Kuvasta luettu")
 find("banaani")
