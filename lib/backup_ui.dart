@@ -36,6 +36,7 @@ class _BackupDialogState extends State<BackupDialog> {
   bool history = false;
   bool photos = false;
   bool busy = false;
+  bool previewing = false;
   String? status;
 
   Future<void> save() async {
@@ -105,7 +106,9 @@ class _BackupDialogState extends State<BackupDialog> {
       final data = await RestorePlan.read(file);
       plan = data;
       if (!mounted) return;
+      setState(() => previewing = true);
       final choice = await preview(data);
+      if (mounted) setState(() => previewing = false);
       if (choice == null || !mounted) return;
       final safety = await data.apply(widget.lists, replace: choice.replace,
           incoming: choice.incoming, recovery: recovery);
@@ -201,7 +204,7 @@ class _BackupDialogState extends State<BackupDialog> {
           const Divider(),
           TextButton(onPressed: busy ? null : () => restore(false), child: const Text('Tuo tiedosto')),
           TextButton(onPressed: busy ? null : () => restore(true), child: const Text('Palauta turvakopio')),
-          if (busy) const LinearProgressIndicator(),
+          if (busy && !previewing) const LinearProgressIndicator(),
           if (status != null) SelectableText(status!),
         ],
       )),

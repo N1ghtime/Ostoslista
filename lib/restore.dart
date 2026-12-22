@@ -161,7 +161,7 @@ class RestorePlan {
     final corrections = target.spellings;
     final groups = target.templates.values.map((g) => _key(g.name)).toSet();
     return [
-      if ((target.getSetting('packs') ?? '1') != packs) 'Pakkaustiedot',
+      if (target.getSetting('packs') != null && target.getSetting('packs') != packs) 'Pakkaustiedot',
       for (final p in preferences.entries)
         if (local.containsKey(p.key) && local[p.key] != p.value) 'Tuote: ${p.key}',
       for (final p in spellings.entries)
@@ -194,7 +194,7 @@ class RestorePlan {
           db.execute('DELETE FROM lists');
         }
       }
-      if (replace || incoming || target.getSetting('packs') == null && packs == '1') {
+      if (replace || incoming || target.getSetting('packs') == null) {
         target.setSetting('packs', packs);
       }
       final operation = incoming ? 'REPLACE' : 'IGNORE';

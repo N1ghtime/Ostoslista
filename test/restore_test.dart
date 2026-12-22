@@ -23,6 +23,7 @@ void main() {
         {'term':'new'}, {'drink':products.first.id});
     source.setSetting('packs','0');
     source.photo(source.current,png);
+    local.setSetting('packs','1');
     local.saveReview(local.current,'Local',[],{'term':'old'},{'drink':products.last.id});
     local.saveTemplate(ShoppingGroup('A','meal',[const Entry('Tea',1)]));
   });
@@ -63,6 +64,17 @@ void main() {
     await previous.apply(local,replace:true,recovery:dir);
     expect(local.read(local.current).title,'Local');
     expect(local.spellings['term'],'old');
+  });
+  test('settings transfer to a new phone preserves its current list',() async {
+    final plan = await snapshot();
+    final phone = Lists(':memory:');
+    addTearDown(phone.close);
+    await plan.apply(phone,replace:false,recovery:dir);
+    expect(phone.getSetting('packs'),'0');
+    expect(phone.all,hasLength(1));
+    expect(phone.templates.values.single.parts.single.count,2);
+    expect(phone.spellings,source.spellings);
+    expect(phone.preferences,source.preferences);
   });
   test('photos without history never attach to matching local IDs',() async {
     final plan = await snapshot(photos:true);
