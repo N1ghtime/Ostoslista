@@ -106,6 +106,7 @@ class _PickerState extends State<_Picker> {
   void initState() {
     super.initState();
     load(0);
+    if (excluded) reset();
   }
 
   void load(int start) {
@@ -231,7 +232,79 @@ class _PickerState extends State<_Picker> {
       ))));
   }
 
-  Widget searchField() => TextField(key: const Key('catalogue-search'), controller: query, focusNode: focus,
+  Catalogue get cat => widget.catalogue;
+  bool get excluded => pin != null && cat.filters.active && offset == 0 &&
+      (rows.isEmpty || rows.first.id != pin!.id);
+
+  void reload() {
+    setState(() {
+      reset();
+      load(0);
+    });
+  }
+
+  Future<void> filterMenu() async {
+    final f = cat.filters;
+    final stores = cat.stores;
+    await showDialog<void>(context:context,builder:(ctx) => StatefulBuilder(
+      builder:(_, update) => AlertDialog(
+        title: const Text('Suodattimet'),scrollable:true,
+        content:SizedBox(width:430,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          const Text('Alkuperä ja luomu'),
+          Wrap(spacing:6,children:[
+            for(final item in const <String?,String>{null:'Kaikki','fi':'🇫🇮 Suomi','foreign':'Ulkomaat',
+                'mixed':'Vaihtelee / useita','unknown':'Tuntematon'}.entries)
+              ChoiceChip(label:Text(item.value),selected:f.origin==item.key,
+                onSelected:(_)=>update(()=>f.origin=item.key)),
+            FilterChip(label:const Text('Luomu'),selected:f.organic,
+              onSelected:(on)=>update(()=>f.organic=on)),
+          ]),
+          const Divider(),
+          const Text('Ruokarajoitteet · kaikki valitut'),
+          Wrap(spacing:6,children:[
+            for(final c in claims.entries)
+              FilterChip(label:Text('${c.key} · ${c.value}'),selected:f.requiredClaims.contains(c.key),
+                onSelected:(on)=>update((){
+                  if (on) { f.requiredClaims.add(c.key); } else { f.requiredClaims.remove(c.key); }
+                })),
+          ]),
+          const Text('Tarkista myös pakkaus.'),
+          const Divider(),
+          if (stores.isNotEmpty)
+            DropdownButton<String>(isExpanded:true,value:cat.store,hint:const Text('Valitse myymälä'),
+              items:[for(final store in stores) DropdownMenuItem(value:store,child:Text(store))],
+              onChanged:(s)=>update(()=>cat.selectStore(s))),
+          SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Vain tarjoukset'),
+            value:f.sale,onChanged:(on)=>update(()=>f.sale=on)),
+          Text(cat.store==null?'Valitse myymälä tai tuo hinnat sisältävä luettelo.':
+            'Voimassa olevat tarjoukset · enintään 48 tuntia vanhat tiedot.'),
+        ])),
+        actions:[
+          TextButton(onPressed:()=>update(f.clear),child:const Text('Tyhjennä')),
+          FilledButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Näytä tuotteet')),
+        ],
+      )));
+    if (mounted) reload();
+  }
+
+  Widget searchField() => Column(mainAxisSize:MainAxisSize.min,children:[
+    Row(children:[
+      Expanded(child:input()),
+      IconButton(tooltip:'Suodattimet',onPressed:filterMenu,icon:Badge(
+        isLabelVisible:cat.filters.active, child:const Icon(Icons.tune))),
+    ]),
+    if (excluded) const Text('Oma valinta ei täytä suodattimia.',style:TextStyle(fontSize:12)),
+  ]);
+
+  Widget empty() => Center(child: SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+    const Text('Ei osumia. Kokeile toista hakusanaa tai päivitä tuoteluettelo asetuksissa.'),
+    if (cat.filters.active) TextButton(onPressed:(){
+      cat.filters.clear();
+      reload();
+    },child:const Text('Poista suodattimet')),
+  ])));
+
+  Widget input() => TextField(key: const Key('catalogue-search'), controller: query, focusNode: focus,
           onEditingComplete: () { if (session != null && selected != null) act(); },
           autofocus: true, onChanged: refresh,
           inputFormatters: [LengthLimitingTextInputFormatter(128)],
@@ -242,7 +315,7 @@ class _PickerState extends State<_Picker> {
           ));
 
   Widget results() => rows.isEmpty
-            ? const Center(child: Text('Ei osumia. Kokeile toista hakusanaa.'))
+            ? empty()
             : ListView(key: ValueKey((query.text, offset)), children: [
                 for (final p in rows.take(size))
                   Padding(padding: const EdgeInsets.only(bottom: 6), child: option(p)),

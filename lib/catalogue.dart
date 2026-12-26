@@ -120,6 +120,20 @@ bool currentSale(Data? p, DateTime now) {
       _time(p['from']) <= t && t < _time(p['until']);
 }
 
+class Filters {
+  String? origin;
+  bool organic = false;
+  bool sale = false;
+  final requiredClaims = <String>{};
+  bool get active => origin != null || organic || sale || requiredClaims.isNotEmpty;
+  void clear() {
+    origin = null;
+    organic = false;
+    sale = false;
+    requiredClaims.clear();
+  }
+}
+
 class Catalogue {
   String? store;
   void Function(String)? onStore;
@@ -185,24 +199,41 @@ class Catalogue {
     }
   }
 
-  List<Product> search(String query, int offset, int limit, {String? preferredId}) {
+  final filters = Filters();
+
+  List<Product> search(String query, int offset, int limit, {String? preferredId, DateTime? now}) {
     final term = query.toLowerCase().trim();
-    if (term.isEmpty) return page(offset, limit);
-    final words = term.split(RegExp(r'\s+')).toSet().toList();
-    // SQLite's built-in lower() only folds ASCII.
-    const name = "lower(replace(replace(replace(name,'Ä','ä'),'Ö','ö'),'Å','å'))";
-    final filter = List.filled(words.length, 'instr(haystack, ?) > 0').join(' AND ');
+    if (term.isEmpty && !filters.active && preferredId == null) return page(offset,limit);
+    final words = term.isEmpty ? <String>[] : term.split(RegExp(r'\s+')).toSet().toList();
+    final where = ["p.active=1","p.unit='KPL'"];
+    final args = <Object?>[];
+    if (words.isNotEmpty) {
+      final match = List.filled(words.length,'instr(t.words,?)>0').join(' AND ');
+      where.add('(p.sok_id=? OR ($match))');
+      args.addAll([preferredId,...words]);
+    }
+    if (filters.origin != null) {
+      where.add("coalesce(d.origin,'unknown')=?");
+      args.add(filters.origin);
+    }
+    if (filters.organic) where.add('d.organic=1');
+    for (final c in filters.requiredClaims) {
+      where.add('instr(d.claims,?)>0');
+      args.add(c);
+    }
+    if (filters.sale) {
+      if (store == null) return [];
+      final t = (now ?? DateTime.now()).millisecondsSinceEpoch;
+      where.add('''EXISTS (SELECT 1 FROM prices s WHERE s.id=p.sok_id AND s.store=?
+          AND s.available=1 AND s.starts<=? AND s.ends>? AND s.observed BETWEEN ? AND ?)''');
+      args.addAll([store,t,t,t-saleWindow.inMilliseconds,t]);
+    }
     return _db.select('''
-      SELECT sok_id,name,pack FROM (
-        SELECT sok_id,name,pack,$name AS title,
-          lower(replace(replace(replace(
-            name || ' ' || pack || ' ' || coalesce(brand,'') || ' ' ||
-            coalesce(category,'') || ' ' || coalesce(ean,'') || ' ' || sok_id,
-            'Ä','ä'),'Ö','ö'),'Å','å')) AS haystack
-        FROM products WHERE active=1 AND unit='KPL'
-      ) WHERE sok_id=? OR ($filter)
-      ORDER BY sok_id=? DESC, title=? DESC, instr(title,?)=1 DESC, title,sok_id LIMIT ? OFFSET ?
-    ''', [preferredId,...words,preferredId,term,term,limit,offset]).map(_product).toList();
+      SELECT p.sok_id,p.name,p.pack FROM terms t JOIN products p ON p.sok_id=t.id
+      LEFT JOIN details d ON d.id=p.sok_id
+      WHERE ${where.join(' AND ')}
+      ORDER BY p.sok_id=? DESC,t.title=? DESC,instr(t.title,?)=1 DESC,t.title,p.sok_id LIMIT ? OFFSET ?
+    ''',[...args,preferredId,term,term,limit,offset]).map(_product).toList();
   }
 
   int existing(ImportBatch batch) {

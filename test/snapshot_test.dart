@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ostoslista/lists.dart';
+import 'package:ostoslista/product_ui.dart';
 
 const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 const date = '2026-01-03T00:00:00Z';
@@ -21,6 +22,51 @@ String snapshot(List<Data> items,{String? base,String id='first'}) {
 }
 
 void main() {
+  test('filters intersect with preferences and store-specific valid promotions', () async {
+    final folder = Directory.systemTemp.createTempSync('filters');
+    addTearDown(() => folder.deleteSync(recursive:true));
+    final a = Catalogue(':memory:');
+    addTearDown(a.close);
+    final input = File('${folder.path}/source');
+    const offer = {'store':'A','currency':'EUR','cents':200,'observed':date,
+      'from':'2026-01-02T00:00:00Z','until':'2026-01-04T00:00:00Z','terms':'2 kpl'};
+    await a.importFile(await input.writeAsString(snapshot([
+      {...product,'prices':[offer]},
+      {...product,'sokId':'90002','details':{'origins':['SE'],'organic':true,'declarationSource':'supplier'}},
+      {...product,'sokId':'90003','details':{'origins':['FI','SE']}},
+      {...product,'sokId':'90004','details':{}},
+    ])));
+    final now = DateTime.parse(date);
+    List<String> hits([DateTime? time]) => a.search('test',0,10,preferredId:'90002',
+      now:time??now).map((p)=>p.id).toList();
+    expect(hits().first,'90002');
+    a.filters.origin='unknown';
+    expect(hits(),['90004']);
+    a.filters.origin='foreign';
+    expect(hits(),['90002']);
+    a.filters.origin='mixed';
+    expect(hits(),['90003']);
+    a.filters.origin='fi';
+    a.filters.organic=true;
+    a.filters.requiredClaims.addAll(['G','L']);
+    expect(hits(),['90001']);
+    a.filters.requiredClaims.add('M');
+    expect(hits(),isEmpty);
+    a.filters.requiredClaims.remove('M');
+    a.filters.sale=true;
+    expect(hits(),isEmpty);
+    a.selectStore('A');
+    expect(hits(),['90001']);
+    expect(hits(now.add(const Duration(days:1))),isEmpty);
+    expect(currentSale(offer,now),isTrue);
+    expect(currentSale({...offer,'observed':'2025-12-30T00:00:00Z'},now),isFalse);
+    expect(unitPrice(a.info('90001'),offer),'4,00 €/kg');
+    expect(unitPrice({'measure':'ml','net':250},offer),'8,00 €/l');
+    expect(originLabel(a.info('90001')),contains('Suomi'));
+    a.filters.clear();
+    expect(hits(),hasLength(4));
+  });
+
   test('two offline devices, checksums, retirement and delta exchange', () async {
     final folder = Directory.systemTemp.createTempSync('private-test');
     addTearDown(() => folder.deleteSync(recursive:true));
