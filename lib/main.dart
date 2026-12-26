@@ -54,7 +54,6 @@ class _EditorState extends State<Editor> {
   late List<Entry> items;
   late List<ShoppingGroup> groups;
   Uint8List? photo;
-  final input = TextEditingController();
   Lists get db => widget.db;
   bool get showPacks => db.getSetting('packs') != '0';
 
@@ -65,12 +64,6 @@ class _EditorState extends State<Editor> {
     if (Platform.isAndroid) recover();
   }
 
-  @override
-  void dispose() {
-    input.dispose();
-    super.dispose();
-  }
-
   void load(int next) {
     final data = db.read(next);
     db.select(next);
@@ -79,7 +72,6 @@ class _EditorState extends State<Editor> {
     items = data.items;
     groups = db.groups(next);
     photo = data.photo;
-    input.clear();
   }
 
   void message(String text) {
@@ -396,54 +388,38 @@ class _EditorState extends State<Editor> {
     child: Text(text, style: const TextStyle(fontSize: 17, color: pine, fontWeight: FontWeight.w700)),
   );
 
-  Widget tools() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-    section('Käsinkirjoitettu lista'),
-    if (photo != null)
-      InkWell(onTap: viewPhoto, child: ClipRRect(
-        borderRadius: BorderRadius.circular(14),
-        child: Image.memory(photo!, height: 175, fit: BoxFit.cover),
-      )),
-    Wrap(spacing: 6, children: [
-      TextButton.icon(onPressed: () => pick(ImageSource.gallery),
-        icon: const Icon(Icons.photo_outlined), label: Text(photo == null ? 'Valitse kuva' : 'Vaihda kuva')),
-      if (Platform.isAndroid) TextButton.icon(onPressed: () => pick(ImageSource.camera),
-        icon: const Icon(Icons.camera_alt_outlined), label: const Text('Ota kuva')),
-      if (photo != null) IconButton(tooltip: 'Poista kuva', icon: const Icon(Icons.delete_outline),
-        onPressed: () {
-          db.photo(id, null);
-          setState(() => photo = null);
-        }),
-    ]),
-    if (photo != null)
-      OutlinedButton(onPressed: reviewPhoto, child: const Text('Tunnista tuotteet'))
-    else
-      const Text('Valitse kuva tunnistusta varten.'),
-    section('S-kauppojen valikoima'),
-    const Text('Valitse tuote linkkiä varten. Uusi painallus kasvattaa määrää.'),
-    const SizedBox(height: 8),
-    OutlinedButton(onPressed: () async {
-      final target = id;
-      final product = await chooseProduct(context, db.catalogue);
-      if (mounted && target == id && product != null) {
-        add(Entry(product.rememberTerm ?? product.product.name, product.count, product.product.id),
-            product.rememberTerm);
-      }
-    }, child: const Text('Selaa tuoteluetteloa')),
-    for (final p in db.catalogue.page(0, 5)) Card(
-      margin: const EdgeInsets.symmetric(vertical: 3), elevation: 0, color: Colors.white,
-      child: ListTile(
-        leading: ProductImage(db.catalogue, p),
-        title: Text(p.name), subtitle: Text(p.pack), trailing: const Icon(Icons.add_circle_outline, color: pine),
-        onTap: () => add(Entry.product(p)),
-      ),
-    ),
-  ]);
+  Future<void> camera() async {
+    if (!Platform.isAndroid && photo == null) return pick(ImageSource.gallery);
+    final action = await showModalBottomSheet<String>(
+      context: context, showDragHandle: true,
+      builder: (ctx) {
+        Widget item(String label, IconData icon, String action) => ListTile(
+          title: Text(label), leading: Icon(icon), onTap: () => Navigator.pop(ctx, action));
+        return SafeArea(child: ListView(shrinkWrap: true, children: [
+          if (Platform.isAndroid) item('Ota kuva', Icons.camera_alt_outlined, 'take'),
+          item(photo == null ? 'Valitse kuva' : 'Vaihda kuva', Icons.photo_outlined, 'pick'),
+          if (photo != null) ...[
+            item('Näytä kuva', Icons.zoom_in, 'view'),
+            item('Tunnista tuotteet', Icons.document_scanner_outlined, 'scan'),
+            item('Poista kuva', Icons.delete_outline, 'remove'),
+          ],
+        ]));
+      });
+    if (!mounted) return;
+    switch (action) {
+      case 'take': await pick(ImageSource.camera);
+      case 'pick': await pick(ImageSource.gallery);
+      case 'view': viewPhoto();
+      case 'scan': await reviewPhoto();
+      case 'remove':
+        db.photo(id, null);
+        setState(() => photo = null);
+    }
+  }
 
-  void submit(String value) {
-    final text = value.trim();
-    if (text.isEmpty) return;
-    add(Entry(text, 1, db.preferred(text)?.id));
-    input.clear();
+  Future<void> browse() async {
+    final choice = await chooseProduct(context, db.catalogue);
+    if (choice != null && mounted) add(Entry.product(choice.product, choice.count), choice.rememberTerm);
   }
 
   Future<void> replaceProduct(int i) async {
@@ -551,56 +527,45 @@ class _EditorState extends State<Editor> {
   }
 
   Widget editor() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-    section('Tuotteet (${checkoutItems(items, groups).length})'),
-    TextField(
-      controller: input, onSubmitted: submit, maxLength: 80,
-      decoration: InputDecoration(
-        labelText: 'Oma tuote', counterText: '', filled: true, fillColor: Colors.white,
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-        suffixIcon: IconButton(tooltip: 'Lisää oma tuote', onPressed: () => submit(input.text), icon: const Icon(Icons.add)),
-      ),
-    ),
-    const Padding(padding: EdgeInsets.symmetric(vertical: 10), child: Text('Omat tuotteet eivät siirry S-kauppoihin.')),
+    Material(color: Colors.white, borderRadius: BorderRadius.circular(24),
+      child: ListTile(key: const Key('browse'), shape: const StadiumBorder(),
+        onTap: browse, leading: const Icon(Icons.search, color: pine),
+        title: const Text('Hae tuotteita'), trailing: const Icon(Icons.chevron_right))),
+    const SizedBox(height: 8),
     OutlinedButton.icon(onPressed: openGroups, icon: const Icon(Icons.restaurant_menu),
       label: const Text('Omat ryhmät')),
+    section('Tuotteet (${checkoutItems(items, groups).length})'),
     for (var i = 0; i < groups.length; i++) groupCard(i),
     for (var i = 0; i < items.length; i++) line(i),
-    if (items.isEmpty && groups.isEmpty) OutlinedButton.icon(
-      onPressed: () => save([for (final p in products) Entry.product(p, p.name == 'Tomaattimurska' ? 2 : 1)]),
-      icon: const Icon(Icons.playlist_add), label: const Text('Lisää viisi esimerkkituotetta'),
-    ),
+    if (items.isEmpty && groups.isEmpty) const Padding(
+      padding: EdgeInsets.symmetric(vertical: 36), child: Text(
+        'Hae tuotteita, lisää ryhmä tai kuvaa ostoslista.', textAlign: TextAlign.center)),
   ]);
 
   @override
   Widget build(BuildContext context) {
-    final wide = MediaQuery.sizeOf(context).width >= 840;
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(tooltip: 'Aiemmat ostoslistat', onPressed: history, icon: const Icon(Icons.history)),
-        title: const Text('Ostoslista'),
+        titleSpacing: 0,
+        title: InkWell(onTap: () async {
+          final name = await ask('Nimeä lista', title);
+          if (name != null && mounted) save(items, name);
+        }, child: Row(children: [
+          Flexible(child: Text(title, overflow: TextOverflow.ellipsis)),
+          const SizedBox(width: 4), const Icon(Icons.edit_outlined, size: 16),
+        ])),
         actions: [
           IconButton(tooltip: 'Uusi ostoslista', onPressed: newList, icon: const Icon(Icons.add_circle_outline)),
+          IconButton(tooltip: 'Ostoslistan kuva', onPressed: camera,
+            icon: Badge(isLabelVisible: photo != null, child: const Icon(Icons.camera_alt_outlined))),
           IconButton(tooltip: 'Asetukset', onPressed: settings, icon: const Icon(Icons.settings_outlined)),
         ],
       ),
       body: Align(alignment: Alignment.topCenter, child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1050),
+        constraints: const BoxConstraints(maxWidth: 760),
         child: ListView(key: ValueKey(id), padding: const EdgeInsets.fromLTRB(18, 12, 18, 28), children: [
-          Container(padding: const EdgeInsets.all(20), decoration: BoxDecoration(color: pine, borderRadius: BorderRadius.circular(22)),
-            child: Row(children: [
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Text('OMA LISTA', style: TextStyle(color: Color(0xffc7efae), letterSpacing: 2, fontWeight: FontWeight.bold)),
-                Text(title, style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700, color: Colors.white)),
-              ])),
-              IconButton(tooltip: 'Nimeä lista', color: Colors.white, icon: const Icon(Icons.edit_outlined), onPressed: () async {
-                final name = await ask('Nimeä lista', title);
-                if (name != null && mounted) save(items, name);
-              }),
-            ]),
-          ),
-          if (wide) Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Expanded(flex: 3, child: editor()), const SizedBox(width: 24), Expanded(flex: 2, child: tools()),
-          ]) else ...[editor(), tools()],
+          editor(),
         ]),
       )),
       bottomNavigationBar: SafeArea(child: Padding(padding: const EdgeInsets.all(12),

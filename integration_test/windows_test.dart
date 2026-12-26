@@ -110,7 +110,7 @@ void main() {
     final image = fixtureDir.isEmpty ? '' :
         base64Encode(File('$fixtureDir/../fixture.png').readAsBytesSync());
     final data = '{"version":1,"products":[{"sokId":"900000002","name":"A-Testi","pack":"1 l","imageRef":"data:image/png;base64,$image"}]}';
-    final browse = find.text('Selaa tuoteluetteloa');
+    final browse = find.byKey(const Key('browse'));
     await tester.ensureVisible(browse);
     for (final accept in [false, true]) {
       final result = confirmImport(tester.element(browse), db.catalogue, data);
@@ -168,10 +168,14 @@ void main() {
     expect(saved.count, 2);
     expect(db.preferred('a-testi')?.id, saved.id);
     expect(db.preferred('myLLyn'), isNull);
-    await tester.enterText(find.byType(EditableText), 'A-TESTI');
-    await tester.ensureVisible(find.byTooltip('Lisää oma tuote'));
+    await tester.tap(browse);
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Lisää oma tuote'));
+    await tester.enterText(search, 'myLLyn');
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('product-100000646')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('confirm-product')));
     await tester.pumpAndSettle();
     expect(db.read(db.current).items.single.count, 3);
     await tester.tap(find.byTooltip('Asetukset'));
@@ -192,6 +196,8 @@ void main() {
       db.save(db.current, 'Test', [Entry.product(products.first, 1)]);
       db.photo(db.current, File('$dir/../group.png').readAsBytesSync());
       await tester.pumpWidget(MainApp(lists: db));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Ostoslistan kuva'));
       await tester.pumpAndSettle();
       final scan = find.text('Tunnista tuotteet');
       await tester.ensureVisible(scan);
@@ -215,6 +221,8 @@ void main() {
       addTearDown(db.close);
       db.photo(db.current, File('$dir/../fixture.png').readAsBytesSync());
       await tester.pumpWidget(MainApp(lists: db));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Ostoslistan kuva'));
       await tester.pumpAndSettle();
       final scan = find.text('Tunnista tuotteet');
       await tester.ensureVisible(scan);
@@ -263,7 +271,14 @@ void main() {
     await tap(find.byTooltip('Uusi ostoslista'));
     await tester.enterText(find.byType(EditableText).last, 'Lauantai');
     await tap(find.text('Tallenna'));
-    await tap(find.text('Lisää viisi esimerkkituotetta'));
+    for (final p in products) {
+      await tap(find.byKey(const Key('browse')));
+      await tester.enterText(find.byKey(const Key('catalogue-search')), p.id);
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+      await tap(find.byKey(ValueKey('product-${p.id}')));
+      await tap(find.byKey(const Key('confirm-product')));
+    }
     await tap(find.byTooltip('Lisää yksi').first);
     await tap(find.byTooltip('Poista tuote').last);
     await tap(find.byTooltip('Aiemmat ostoslistat'));

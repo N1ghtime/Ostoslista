@@ -78,6 +78,7 @@ adb("shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_
 adb("shell", "wm", "size", "1400x2600")
 adb("shell", "wm", "density", "240")
 time.sleep(3)
+tap(find("Ostoslistan kuva"))
 tap(find("Valitse kuva", exact=True))
 # Android's Compose picker omits resource IDs. Locate the unique mint image.
 for attempt in range(12):

@@ -49,12 +49,10 @@ void main() {
   testWidgets('manual items stay visible during review', (tester) async {
     final lists = Lists(':memory:');
     addTearDown(lists.close);
+    lists.save(lists.current, 'Test', [for (final p in products) Entry.product(p), const Entry('Fairy', 1)]);
     await tester.pumpWidget(MainApp(lists: lists));
-    await tester.tap(find.text('Lisää viisi esimerkkituotetta'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(EditableText), 'Fairy');
-    await tester.tap(find.byTooltip('Lisää oma tuote'));
-    await tester.pumpAndSettle();
+    expect(find.byType(EditableText), findsNothing);
+    expect(find.byKey(const Key('browse')), findsOneWidget);
     expect(lists.read(lists.current).items.length, 6);
     await tester.tap(find.text('Siirry S-kauppaan'));
     await tester.pumpAndSettle();
