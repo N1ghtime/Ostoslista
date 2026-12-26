@@ -100,6 +100,22 @@ export async function catalogue(text, previous) {
         ["KPL", "KG", "KGM"].includes(p.unit ?? "KPL") &&
         (p.active === undefined || typeof p.active === "boolean"),
     );
+    const fields = [
+      "name",
+      "pack",
+      "sokId",
+      "unit",
+      "active",
+      "category",
+      "imageRef",
+      "ean",
+      "brand",
+    ];
+    if (h.version === 2) fields.push("picture", "prices", "details");
+    check(Object.keys(p).every((k) => fields.includes(k)));
+    for (const k of ["name", "pack", "category", "brand", "ean"])
+      if (k in p)
+        check(label(p[k]) && p[k].length <= 512 && !/[\x00-\x1f]/.test(p[k]));
     ids.add(p.sokId);
     if (p.ean != null) check(/^(?:\d{8}|\d{12,14})$/.test(p.ean));
     if (p.imageRef) {
@@ -117,6 +133,9 @@ export async function catalogue(text, previous) {
       p.imageRef = pictures.get(p.picture);
     }
     const d = p.details || {};
+    check(typeof d === "object" && !Array.isArray(d));
+    for (const k of ["food", "variable", "organic"])
+      if (k in d) check(typeof d[k] === "boolean");
     if (d.net != null || d.measure != null)
       check(
         Number.isFinite(d.net) && d.net > 0 && ["ml", "g"].includes(d.measure),
@@ -149,7 +168,14 @@ export async function catalogue(text, previous) {
         ? products.get(p.sokId)?.prices?.map((a) => [a.store, a])
         : [],
     );
+    const visited = new Set();
     for (const a of p.prices || []) {
+      check(
+        !visited.has(a.store) &&
+          typeof a.observed === "string" &&
+          (a.available === undefined || typeof a.available === "boolean"),
+      );
+      visited.add(a.store);
       check(
         label(a.store) &&
           a.currency === "EUR" &&
@@ -221,6 +247,17 @@ export function validate(state) {
       r.amount == null ||
         (Number.isFinite(r.amount) && r.amount > 0 && r.amount <= 1e8),
     );
+    for (const k of [
+      "confirmed",
+      "decision",
+      "explicit",
+      "conditional",
+      "round",
+    ])
+      if (k in r) check(typeof r[k] === "boolean");
+    if (r.unit !== undefined)
+      check(label(r.unit) && /^[a-zäöå]+$/.test(r.unit));
+    if (r.section) check(label(r.section));
     check(!r.choices || (Array.isArray(r.choices) && r.choices.every(label)));
   }
   function group(g) {
@@ -233,7 +270,7 @@ export function validate(state) {
         qty(g.servings) &&
         qty(g.base),
     );
-    if (g.url) recipeURL(g.url);
+    if (g.url) g.url = recipeURL(g.url);
     g.parts.forEach(row);
   }
   state.templates.forEach(group);
@@ -244,6 +281,8 @@ export function validate(state) {
     if (l.photo)
       check(typeof l.photo === "string" && /^[\w+/=]+$/.test(l.photo));
   }
+  for (const k of ["preferences", "spellings"])
+    check(state[k] && typeof state[k] === "object" && !Array.isArray(state[k]));
   for (const [k, v] of Object.entries(state.preferences))
     check(label(k) && id(v));
   for (const [k, v] of Object.entries(state.spellings))
@@ -253,7 +292,13 @@ export function validate(state) {
       ["0", "1"].includes(state.packs) &&
       Array.isArray(state.history),
   );
-  for (const x of state.history) check(label(x.name) && qty(x.count));
+  for (const x of state.history)
+    check(
+      label(x.name) &&
+        qty(x.count) &&
+        (!x.frequency || integer(x.frequency)) &&
+        (!x.ean || /^\d{8,14}$/.test(x.ean)),
+    );
   return state;
 }
 function fromEntry(e) {
@@ -268,6 +313,7 @@ function fromEntry(e) {
 function fromGroup(g) {
   check(g.parts.length > 0 && qty(g.batches));
   if (g.recipeV1) {
+    check(typeof g.recipeV1 === "string" && g.recipeV1.length <= 1048576);
     const original = JSON.parse(g.recipeV1);
     check(original.name === g.name);
     return { ...original, batches: g.batches };
@@ -314,6 +360,8 @@ export async function readBackup(file) {
       records.pop()?.type === "end" &&
       Number.isFinite(Date.parse(head.createdUtc)),
   );
+  check(typeof head.history === "boolean" && typeof head.photos === "boolean");
+  const templateIds = new Set();
   const s = initial(),
     lists = new Map(),
     seen = new Set(),
@@ -333,6 +381,8 @@ export async function readBackup(file) {
         s[r.type] = r.values;
         break;
       case "template":
+        check(integer(r.id) && !templateIds.has(r.id) && r.group.batches === 1);
+        templateIds.add(r.id);
         s.templates.push(fromGroup(r.group));
         break;
       case "list":

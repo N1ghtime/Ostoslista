@@ -1,4 +1,4 @@
-const prefix='ostoslista:'+self.registration.scope,version=prefix+'198b19582192bc38',files=["apache-license.txt","app.mjs","app.webmanifest","bag.svg","data.mjs","device.mjs","history.mjs","icon.svg","index.html","NOTICE.txt","ort-license.txt","recipes.mjs","shop.mjs","ui.css","ui.mjs","starter.txt"]
+const prefix='ostoslista:'+self.registration.scope,version=prefix+'63a0f33981859dd7',files=["apache-license.txt","app.mjs","app.webmanifest","bag.svg","data.mjs","device.mjs","history.mjs","icon.svg","index.html","NOTICE.txt","ort-license.txt","recipes.mjs","shop.mjs","ui.css","ui.mjs","starter.txt"]
 self.addEventListener('install',e=>e.waitUntil(caches.open(version).then(c=>c.addAll(['./',...files]))))
 self.addEventListener('message',e=>{if(e.data==='activate')self.skipWaiting()})
 self.addEventListener('activate',e=>e.waitUntil((async()=>{
