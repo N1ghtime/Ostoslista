@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="fi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#165840" />
+    <meta name="referrer" content="no-referrer" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' blob: data:; connect-src 'self'; worker-src 'self' blob:; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'"
+    />
+    <title>Ostoslista</title>
+    <link rel="icon" href="icon.svg" />
+    <link rel="manifest" href="app.webmanifest" />
+    <link rel="stylesheet" href="ui.css" />
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <div class="brand">
+          <img src="icon.svg" width="38" alt="" />Ostoslista
+        </div>
+        <nav></nav>
+        <button id="camera" aria-label="Kamera tai kuva"></button>
+      </div>
+    </header>
+    <main class="wrap"><p>Ladataan omaa listaa…</p></main>
+    <div role="status" id="notice"></div>
+    <script type="module" src="app.mjs"></script>
+  </body>
+</html>

@@ -1,0 +1,11 @@
+Ostoslista browser companion
+
+ONNX Runtime Web 1.22.0, Microsoft Corporation, MIT. See ort-license.txt.
+SQLite via sql.js 1.13.0. See sql-license.txt.
+OCR detection model from RapidOCR 1.4.4 and PaddleOCR PP-OCRv4.
+Latin PP-OCRv5 recognition model and dictionary from PaddleOCR via ogkalu ONNX conversion.
+Apache License 2.0. See apache-license.txt.
+https://github.com/RapidAI/RapidOCR
+https://github.com/PaddlePaddle/PaddleOCR
+https://huggingface.co/ogkalu/ppocr-v5-onnx
+Files staged with the existing Android asset checksums. No personal data is bundled.
