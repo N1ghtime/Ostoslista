@@ -37,6 +37,9 @@ bool _near(String a, String b) {
 class Suggestion {
   ShoppingGroup? group;
   List<ShoppingGroup> candidates = [];
+  bool skipped = false;
+  bool ready(Catalogue catalogue) => include && valid &&
+      (group?.linked(catalogue) ?? (catalogue.resolve(product?.id) != null));
   bool get valid => entry != null && (group == null ||
       group!.parts.every((e) => e.count * entry!.count <= 999));
 
@@ -150,6 +153,7 @@ class _ReviewState extends State<Review> {
     final multiplier = int.tryParse(row.amount) ?? 0;
     void selectGroup(ShoppingGroup value) {
       setState(() {
+        row.skipped = false;
         row.group = value;
         row.product = null;
         row.rememberTerm = null;
@@ -161,13 +165,14 @@ class _ReviewState extends State<Review> {
       padding: const EdgeInsets.all(10),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Checkbox(value: row.include, onChanged: (v) => setState(() => row.include = v!)),
+          Checkbox(value: row.include, onChanged: (v) => setState(() { row.include = v!; row.skipped = !v; })),
           Expanded(child: TextFormField(
             key: ValueKey((product?.id, group)),
             initialValue: group?.name ?? product?.name ?? row.name,
             decoration: InputDecoration(labelText: group == null ? 'Tuote' : 'Ryhmä'),
             readOnly: product != null || group != null,
             onChanged: (v) => setState(() {
+              row.skipped = false;
               row.name = v;
               row.candidates = widget.templates.where((g) =>
                   groupKey(g.name) == groupKey(v)).toList();
@@ -190,7 +195,7 @@ class _ReviewState extends State<Review> {
           if (row.valid)
             for (final part in group.multiply(multiplier).totals)
               Text('${part.count} × ${widget.catalogue.resolve(part.id)?.name ?? part.name}'
-                  '${widget.catalogue.resolve(part.id) == null ? " · Vain omalla listalla" : ""}'),
+                  '${widget.catalogue.resolve(part.id) == null ? " · Korjaa ryhmäpohja" : ""}'),
           if (!row.valid) const Text('Tarkista kerroin. Tuotemäärän on oltava 1–999.'),
           TextButton(onPressed: () => setState(() {
             row.group = null;
@@ -213,6 +218,16 @@ class _ReviewState extends State<Review> {
               child: const Padding(padding: EdgeInsets.all(8), child: Text('Valitse ryhmä ▾')),
             ),
         ],
+        if (!row.ready(widget.catalogue) && !row.skipped)
+          Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
+            Text(group != null ? 'Tarkista ryhmän tuotteet ja määrä.' :
+              product == null ? 'Valitse tuote tai ohita rivi.' : 'Vahvista valinta.'),
+            TextButton(onPressed: () => setState(() {
+              row.include = false;
+              row.skipped = true;
+            }), child: const Text('Ohita')),
+          ]),
+        if (row.skipped) const Text('Ohitettu'),
         if (group == null && row.include && row.entry == null)
           const Text('Anna nimi ja määrä 1–999.'),
         if (product != null && (row.rememberTerm != null || widget.preferred(row.name)?.id == product.id))
@@ -236,6 +251,7 @@ class _ReviewState extends State<Review> {
                     term: row.name, preferred: widget.preferred(row.name), current: product, count: n);
                 if (p == null || !mounted) return;
                 setState(() {
+                  row.skipped = false;
                   row.product = p.product;
                   row.rememberTerm = p.rememberTerm;
                   row.amount = p.count.toString();
@@ -271,14 +287,14 @@ class _ReviewState extends State<Review> {
         }
         if (rows.isEmpty) return const Center(child: Text('Tuotteita ei löytynyt. Kokeile lähempää kuvaa.'));
         final chosen = rows.where((r) => r.include);
-        final valid = chosen.isNotEmpty && chosen.every((r) => r.valid);
+        final valid = chosen.isNotEmpty && rows.every((r) => r.skipped || r.ready(widget.catalogue));
         return Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 760),
           child: Column(children: [
             Expanded(child: ListView(padding: const EdgeInsets.all(12), children: [
               SizedBox(height: 180, child: InteractiveViewer(maxScale: 10,
                 child: Image.memory(widget.photo, fit: BoxFit.contain))),
-              const Text('Tarkista nimet ja määrät. Epävarmat rivit voivat jäädä valitsematta. '
-                'Vain linkitetyt kauppatuotteet siirtyvät S-kauppoihin.'),
+              const Text('Tarkista nimet ja määrät. '
+                'Valitse kauppatuote tai ryhmä jokaiselle riville tai ohita rivi.'),
               for (final row in rows) tile(row),
             ])),
             SafeArea(child: Padding(padding: const EdgeInsets.all(12), child: FilledButton(

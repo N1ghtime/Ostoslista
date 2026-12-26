@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
@@ -13,7 +12,6 @@ void main() {
     final link = shoppingLink([
       for (final p in products) Entry.product(p),
       Entry.product(products[3]),
-      const Entry('Persimon', 1),
     ]);
     expect(link.host, 'www.s-kaupat.fi');
     expect(link.pathSegments.first, 'ostoskoriin');
@@ -59,6 +57,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Eivät siirry linkillä'), findsOneWidget);
     expect(find.text('1 × Fairy'), findsOneWidget);
+    expect(find.text('Avaa S-kaupat'), findsNothing);
     expect(find.textContaining('Banaanit siirtyvät'), findsOneWidget);
   });
 

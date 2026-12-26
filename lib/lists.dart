@@ -22,9 +22,10 @@ Uri shoppingLink(Iterable<Entry> items, [Catalogue? catalogue]){
  final amounts=<String,int>{};
  for(final item in items){
  final p=catalogue == null ? item.product : catalogue.resolve(item.id);
- if(p==null) continue;
+ if(p==null) throw ArgumentError('Unresolved or unsupported product');
  if(item.count<1) throw ArgumentError('Invalid quantity');
  amounts[p.id]=(amounts[p.id]??0)+item.count;
+ if(amounts[p.id]!>999) throw ArgumentError('Invalid total');
  }
  if(amounts.isEmpty) throw ArgumentError('No matched items');
  final data=amounts.entries.map((e)=>'id=${e.key}_${e.value}_KPL').join('&');
@@ -46,6 +47,7 @@ class ShoppingGroup {
     }
   }
 
+  bool linked(Catalogue catalogue) => parts.every((e) => catalogue.resolve(e.id) != null);
   ShoppingGroup multiply(int n) => ShoppingGroup(icon, name, parts, n);
   List<Entry> get totals => [
     for (final e in parts) Entry(e.name, e.count * batches, e.id),

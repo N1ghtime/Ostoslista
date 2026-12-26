@@ -34,7 +34,8 @@ void main() {
     final combined = checkoutItems(reopened.read(first).items, copies);
     expect(combined.first.count, 10);
     expect(combined.where((e) => e.id == null).length, 2);
-    expect(shoppingLink(combined, reopened.catalogue),
+    expect(() => shoppingLink(combined, reopened.catalogue), throwsArgumentError);
+    expect(shoppingLink([combined.first], reopened.catalogue),
         shoppingLink([Entry.product(products.first, 10)]));
     expect(() => original.multiply(500), throwsArgumentError);
     expect(() => original.multiply(0), throwsArgumentError);

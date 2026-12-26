@@ -197,7 +197,7 @@ void main() {
       final db = Lists(':memory:');
       addTearDown(db.close);
       db.saveTemplate(ShoppingGroup('🌮', 'Tortillat',
-          [Entry.product(products.first, 3), const Entry('Salaatti', 1)]));
+          [Entry.product(products.first, 3), Entry.product(products.last)]));
       db.save(db.current, 'Test', [Entry.product(products.first, 1)]);
       db.photo(db.current, File('$dir/../group.png').readAsBytesSync());
       await tester.pumpWidget(MainApp(lists: db));
@@ -210,7 +210,7 @@ void main() {
       await tester.pumpAndSettle(const Duration(milliseconds: 100),
           EnginePhase.sendSemanticsUpdate, const Duration(minutes: 2));
       expect(find.text('6 × Kevytmaito'), findsOneWidget);
-      expect(find.textContaining('2 × Salaatti'), findsOneWidget);
+      expect(find.textContaining('2 × Makaroni'), findsOneWidget);
       expect(db.groups(db.current), isEmpty);
       await tester.tap(find.text('Lisää listalle (1)'));
       await tester.pumpAndSettle();
@@ -247,14 +247,27 @@ void main() {
       expect(db.spellings, isEmpty);
       await tester.tap(find.text('Lisää listalle (1)'));
       await tester.pumpAndSettle();
+      expect(db.read(db.current).items, isEmpty);
+      final match = find.text('Valitse kauppatuote ▾');
+      await tester.ensureVisible(match);
+      await tester.tap(match);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('product-110565975')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Muista valinta'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirm-product')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Lisää listalle (1)'));
+      await tester.pumpAndSettle();
       final entry = db.read(db.current).items.single;
       expect(entry.name, 'Omena');
       expect(entry.count, 4);
-      expect(entry.id, isNull);
+      expect(entry.id, '110565975');
       expect(db.spellings.values.single, 'Omena');
-      db.rememberProduct('omena', products.first.id);
+      expect(db.preferred('omena')?.id, entry.id);
       final again = await recognize(db.read(db.current).photo!, db.spellings, db.preferred);
-      expect(again.single.product, products.first);
+      expect(again.single.product?.id, entry.id);
       expect(again.single.learned, isTrue);
       expect(again.single.name, 'Omena');
       expect(again.single.amount, '3');

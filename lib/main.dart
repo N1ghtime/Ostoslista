@@ -260,6 +260,11 @@ class _EditorState extends State<Editor> {
       builder: (_) => Review(templates: templates, preferred: db.preferred, catalogue: db.catalogue, photo: bytes, results: results),
     );
     if (!mounted || id != target || result == null) return;
+    if (result.entries.any((e) => db.catalogue.resolve(e.id) == null) ||
+        result.groups.any((g) => !g.linked(db.catalogue))) {
+      message('Valitse kaikille riveille kauppatuote.');
+      return;
+    }
     final updated = [...items];
     for (final row in result.entries) {
       final i = updated.indexWhere((e) => row.id != null && e.id == row.id);
@@ -330,7 +335,7 @@ class _EditorState extends State<Editor> {
     }
     final matched = combined.where((e) => db.catalogue.resolve(e.id) != null).toList();
     final missing = combined.where((e) => db.catalogue.resolve(e.id) == null).toList();
-    final url = matched.isEmpty ? null : shoppingLink(matched, db.catalogue);
+    final url = matched.isEmpty || missing.isNotEmpty ? null : shoppingLink(matched, db.catalogue);
     final open = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
       title: const Text('Tarkista ostoslista'),
       scrollable: true,
@@ -342,10 +347,10 @@ class _EditorState extends State<Editor> {
           const SizedBox(height: 16),
           const Text('Eivät siirry linkillä', style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xff994019))),
           for (final e in missing) Text('${e.count} × ${e.name}'),
-          const Text('Lisää nämä itse S-kaupoissa.'),
+          const Text('Korjaa tai poista nämä rivit ensin. Painotuotteita ei voi siirtää.'),
         ],
         const SizedBox(height: 16),
-        Text(url == null ? 'Valitse ensin tuote valikoimasta.' : 'Tarkista saatavuus ja lisää tuotteet itse ostoskoriin S-kaupoissa.'),
+        if (url != null) const Text( 'Tarkista saatavuus ja lisää tuotteet itse ostoskoriin S-kaupoissa.'),
       ]),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Takaisin')),
@@ -444,7 +449,7 @@ class _EditorState extends State<Editor> {
             if (p != null) ...[ProductImage(db.catalogue, p), const SizedBox(width: 6)],
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(p?.name ?? entry.name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
-          if (p == null) const Text('Vain omalla listalla', style: TextStyle(color: Color(0xff994019)))
+          if (p == null) const Text('Korjaa tuotteen linkitys', style: TextStyle(color: Color(0xff994019)))
           else if (showPacks) Text(p.pack, style: const TextStyle(color: pine)),
           if (p != null && db.preferred(entry.name)?.id == p.id)
             Text('★ ${entry.name}', style: const TextStyle(color: pine)),
@@ -452,10 +457,6 @@ class _EditorState extends State<Editor> {
         ])),
           ]))),
         Row(mainAxisSize: MainAxisSize.min, children: [
-          if (p == null) IconButton(tooltip: 'Muokkaa tuotetta', icon: const Icon(Icons.edit_outlined), onPressed: () async {
-            final name = await ask('Muokkaa tuotetta', entry.name);
-            if (name != null && mounted) save([...items]..[i] = Entry(name, entry.count, db.preferred(name)?.id));
-          }),
           IconButton(tooltip: 'Vähennä', onPressed: entry.count == 1 ? null : () => quantity(i, entry.count - 1), icon: const Icon(Icons.remove)),
           Text('${entry.count} kpl'),
           IconButton(tooltip: 'Lisää yksi', onPressed: entry.count >= 999 ? null : () => quantity(i, entry.count + 1), icon: const Icon(Icons.add)),
@@ -505,7 +506,7 @@ class _EditorState extends State<Editor> {
       children: [
         for (final entry in group.totals)
           ListTile(dense: true, title: Text(db.catalogue.resolve(entry.id)?.name ?? entry.name),
-            subtitle: Text(db.catalogue.resolve(entry.id)?.pack ?? 'Vain omalla listalla'),
+            subtitle: Text(db.catalogue.resolve(entry.id)?.pack ?? 'Korjaa tuotteen linkitys'),
             trailing: Text('${entry.count} kpl')),
       ],
     ));

@@ -74,7 +74,7 @@ class _GroupEditorState extends State<_GroupEditor> {
         TextButton(onPressed: () => pick(i), child: SizedBox(width: 174, child: Column(
           crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(product?.name ?? e.name),
-            Text(product?.pack ?? 'Vain omalla listalla', style: const TextStyle(fontSize: 12)),
+            Text(product?.pack ?? 'Korjaa tuotteen linkitys', style: const TextStyle(fontSize: 12)),
           ]))),
         IconButton(tooltip: 'Vähennä ryhmän tuotetta', icon: const Icon(Icons.remove),
           onPressed: e.count == 1 ? null : () => put(Entry(e.name, e.count - 1, e.id), i)),
@@ -107,11 +107,14 @@ class _GroupEditorState extends State<_GroupEditor> {
         Wrap(spacing: 8, children: [
           FilledButton.tonal(onPressed: browse, child: const Text('Lisää valikoimasta')),
         ]),
+        if (parts.any((e) => widget.db.catalogue.resolve(e.id) == null))
+          const Text('Valitse puuttuville tuotteille korvaaja ennen tallennusta.'),
         if (error != null) Text(error!),
         for (var i = 0; i < parts.length; i++) part(i),
       ]))),
     bottomNavigationBar: SafeArea(child: Padding(padding: const EdgeInsets.all(12),
-      child: FilledButton(onPressed: name.text.trim().isEmpty || parts.isEmpty ? null :
+      child: FilledButton(onPressed: name.text.trim().isEmpty || parts.isEmpty ||
+          parts.any((e) => widget.db.catalogue.resolve(e.id) == null) ? null :
         () => Navigator.pop(context, ShoppingGroup(icon, name.text.trim(), parts, batches)),
         child: Text(widget.copy ? 'Tallenna listalle' : 'Tallenna ryhmäpohja')))),
   ));
@@ -149,8 +152,11 @@ Future<ShoppingGroup?> groupLibrary(BuildContext context, Lists db) =>
                       Text('${pair.value.icon}  ${pair.value.name}', style: Theme.of(ctx).textTheme.titleMedium),
                       Text('${pair.value.parts.length} tuotetta'),
                       Wrap(children: [
-                        FilledButton.tonal(onPressed: () => Navigator.pop(ctx, pair.value.multiply(1)),
-                          child: const Text('Lisää listalle')),
+                        if (pair.value.linked(db.catalogue))
+                          FilledButton.tonal(onPressed: () => Navigator.pop(ctx, pair.value.multiply(1)),
+                            child: const Text('Lisää listalle'))
+                        else
+                          TextButton(onPressed: () => edit(pair.key, pair.value), child: const Text('Korjaa tuotteet')),
                         IconButton(tooltip: 'Muokkaa ryhmäpohjaa', icon: const Icon(Icons.edit_outlined),
                           onPressed: () => edit(pair.key, pair.value)),
                         IconButton(tooltip: 'Poista ryhmäpohja', icon: const Icon(Icons.delete_outline),
