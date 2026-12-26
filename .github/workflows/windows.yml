@@ -19,6 +19,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  CATALOGUE_BENCH: ${{ contains(github.event.head_commit.message, '[scale]') }}
   UPGRADE: ${{ contains(github.event.head_commit.message, '[upgrade]') }}
 
 jobs:
