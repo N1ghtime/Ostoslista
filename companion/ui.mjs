@@ -1,0 +1,166 @@
+export function el(tag, cls, ...kids) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  e.append(...kids.filter((k) => k !== false && k != null));
+  return e;
+}
+export const div = (c, ...a) => el("div", c, ...a),
+  stack = (...a) => div("stack", ...a),
+  line = (...a) => div("line", ...a),
+  actions = (...a) => div("actions", ...a),
+  split = (...a) => div("between", ...a),
+  title = (t) => el("h2", "", t),
+  bold = (t) => el("b", "", t),
+  note = (t) => el("p", "muted", t),
+  warning = (t) => el("p", "warn", t);
+const svg = {
+  list: "M8 5h13M8 12h13M8 19h13M2 5l1 1 2-3M2 12l1 1 2-3M2 19l1 1 2-3",
+  groups: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
+  settings:
+    "M3 6h4m4 0h10M3 18h10m4 0h4M7 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0",
+  camera: "M3 7h4l2-3h6l2 3h4v13H3zM8 13a4 4 0 1 0 8 0 4 4 0 1 0-8 0",
+  search: "M3 10a7 7 0 1 0 14 0 7 7 0 1 0-14 0M15 15l6 6",
+  close: "M6 6l12 12M6 18 18 6",
+  next: "M9 5l7 7-7 7",
+  plus: "M5 12h14M12 5v14",
+  edit: "M3 21l5-1L21 7l-4-4L4 16zM14 6l4 4",
+  link: "M10 14l4-4M7 11 4 14a4 4 0 0 0 6 6l3-3M17 13l3-3a4 4 0 0 0-6-6l-3 3",
+  cart: "M2 3h3l3 13h11l3-10H6M10 20h.1M18 20h.1",
+};
+export function icon(name) {
+  const ns = "http://www.w3.org/2000/svg",
+    s = document.createElementNS(ns, "svg"),
+    p = document.createElementNS(ns, "path");
+  s.setAttribute("viewBox", "0 0 24 24");
+  s.setAttribute("aria-hidden", "true");
+  p.setAttribute("d", svg[name]);
+  p.setAttribute("stroke", "currentColor");
+  p.setAttribute("fill", "none");
+  for (const [k, v] of Object.entries({
+    width: "2",
+    linecap: "round",
+    linejoin: "round",
+  }))
+    p.setAttribute("stroke-" + k, v);
+  s.append(p);
+  return s;
+}
+export function flash(msg) {
+  const d = Array.from(document.querySelectorAll("dialog[open]")).at(-1);
+  const n = d ? el("div", "notice") : document.querySelector("#notice");
+  n.textContent = msg;
+  if (d) {
+    d.querySelector(".notice")?.remove();
+    d.append(n);
+  }
+  clearTimeout(n.timer);
+  n.timer = setTimeout(() => (d ? n.remove() : (n.textContent = "")), 4500);
+}
+export const run = (f) => async (e) => {
+  try {
+    await f(e);
+  } catch (err) {
+    flash(err.message || "Toiminto epäonnistui.");
+  }
+};
+export function btn(label, fn, cls = "", symbol) {
+  const b = el("button", cls, symbol && icon(symbol), label);
+  b.type = "button";
+  b.onclick = run(fn);
+  return b;
+}
+export function tool(name, label, fn) {
+  const b = btn("", fn, "icon plain", name);
+  b.title = label;
+  b.setAttribute("aria-label", label);
+  return b;
+}
+export function link(label, url, cls = "button") {
+  const a = el("a", cls, label);
+  a.href = url;
+  a.target = "_blank";
+  a.rel = "noopener noreferrer";
+  return a;
+}
+export function input(value = "", placeholder = "", kind = "text") {
+  const t = el(kind === "textarea" ? "textarea" : "input");
+  if (kind !== "textarea") t.type = kind;
+  t.placeholder = placeholder;
+  t.value = value;
+  t.setAttribute("aria-label", placeholder);
+  return t;
+}
+export const field = (s, t) => el("label", "", s, t);
+export function select(obj, value, onChange) {
+  const s = el("select");
+  for (const [k, v] of Object.entries(obj)) s.add(new Option(v, k));
+  s.value = value;
+  s.onchange = run(() => onChange(s.value));
+  return s;
+}
+export function checkBox(label, value, fn) {
+  const t = input("", label, "checkbox");
+  t.checked = !!value;
+  t.onchange = run(() => fn(t.checked));
+  return el("label", "check", t, label);
+}
+export function step(n, fn, label = "Määrä") {
+  const t = input(n, label, "number");
+  t.min = 1;
+  t.max = 999;
+  function change(k) {
+    if (Number.isInteger(k) && k >= 1 && k <= 999) {
+      t.value = n = k;
+      return fn(n);
+    }
+    t.value = n;
+  }
+  t.onchange = run(() => change(+t.value));
+  return div(
+    "step",
+    btn("−", () => change(n - 1)),
+    t,
+    btn("+", () => change(n + 1)),
+  );
+}
+export function modal(name) {
+  const body = stack(),
+    foot = el("footer", "actions"),
+    d = el("dialog");
+  d.setAttribute("aria-label", name);
+  const close = () => d.close();
+  d.append(split(title(name), tool("close", "Sulje", close)), body, foot);
+  document.body.append(d);
+  d.onclose = () => d.remove();
+  d.showModal();
+  return { body, foot, close, d };
+}
+export const tile = (pic, name, sub, fn, tail = icon("next")) => {
+  const b = btn("", fn, "tile");
+  b.append(
+    div("pic", pic),
+    div("grow", bold(name), el("small", "", sub)),
+    tail,
+  );
+  return b;
+};
+export const fmt = (n) =>
+  n.toLocaleString("fi-FI", { maximumFractionDigits: 3 });
+export function download(blob, name) {
+  const a = el("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+}
+export function choose(accept, fn, camera = false) {
+  const t = input("", "Valitse tiedosto", "file");
+  t.accept = accept;
+  if (camera) t.setAttribute("capture", "environment");
+  t.onchange = run(() => t.files[0] && fn(t.files[0]));
+  t.click();
+}
+export function saveBlob(blob, name) {
+  download(blob, name);
+  flash("Lataus käynnistetty. Tarkista tiedosto latauksista.");
+}

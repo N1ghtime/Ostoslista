@@ -43,6 +43,12 @@ ShoppingGroup _group(dynamic row) {
   _text(row['name']);
   _entries(row['parts'],recipe:true);
   if(row['servings']!=null) _check(_id(row['servings'])<=999);
+  if (row['recipeV1'] != null) {
+    final String snapshot = row['recipeV1'];
+    _check(snapshot.length <= 1024 * 1024);
+    final _Map recipe = jsonDecode(snapshot);
+    _check(recipe['name'] == row['name'] && recipe['parts'] is List);
+  }
   return ShoppingGroup.fromJson(row);
 }
 

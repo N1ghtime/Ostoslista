@@ -1,0 +1,192 @@
+import {
+  modal,
+  note,
+  btn,
+  checkBox,
+  field,
+  input,
+  div,
+  step,
+  flash,
+  choose,
+  saveBlob,
+} from "./ui.mjs";
+import { productRow, suggest, lower } from "./shop.mjs";
+export async function installOcr() {
+  const { body, foot, close } = modal("Käsialantunnistus");
+  const p = note("Valmistellaan…");
+  body.append(p);
+  try {
+    await navigator.serviceWorker.ready;
+    let size = 0;
+    for (const file of [
+      "ocr.mjs",
+      "detect.onnx",
+      "latin.onnx",
+      "chars.txt",
+      "words.txt",
+      "ort.wasm.min.mjs",
+      "ort-wasm-simd-threaded.wasm",
+      "ort-wasm-simd-threaded.mjs",
+    ]) {
+      const r = await fetch("./" + file);
+      if (!r.ok) throw Error("Mallin lataus epäonnistui.");
+      size += (await r.arrayBuffer()).byteLength;
+      p.textContent = "Ladattu " + (size / 1e6).toFixed(1) + " Mt";
+    }
+    p.textContent += " · Valmis";
+  } catch (e) {
+    p.textContent = e.message;
+  }
+  foot.append(btn("Sulje", close));
+}
+export async function recognize(file, s, index, map, done) {
+  const { body, foot, close, d } = modal("Tarkista tunnistus");
+  const p = note("Luetaan kuvaa…");
+  body.append(p);
+  const worker = new Worker("./ocr.mjs", { type: "module" });
+  d.addEventListener("close", () => worker.terminate());
+  worker.onerror = () => {
+    p.textContent =
+      "Tunnistus ei käynnistynyt. Tarkista asetusten mallit ja selain.";
+  };
+  worker.onmessage = ({ data }) => {
+    if (data.progress) {
+      p.textContent = "Luetaan rivejä " + data.progress + " / " + data.total;
+      return;
+    }
+    worker.terminate();
+    if (data.error) {
+      p.textContent = data.error;
+      return;
+    }
+    p.textContent =
+      data.out.length + " ehdotusta · " + (data.ms / 1000).toFixed(1) + " s";
+    const entries = [];
+    for (const r of data.out) {
+      const key = lower(r.raw),
+        name = input(s.spellings[key] || r.name, "Tuote tai ryhmä");
+      let selected = r.selected,
+        learn = false;
+      entries.push(() => {
+        if (!selected || !name.value.trim()) return null;
+        const term = name.value.trim();
+        if (learn) s.spellings[key] = term;
+        const group = s.templates.find(
+          (g) => !g.draft && lower(g.name) === lower(term),
+        );
+        if (group) {
+          s.lists[s.current].groups.push({
+            ...structuredClone(group),
+            batches: r.count,
+          });
+          return null;
+        }
+        const e = productRow({ name: term, sokId: null }, r.count);
+        suggest(e, index, s.preferences, s.store);
+        if (!e.confirmed) e.id = null;
+        if (e.id) e.term = map.get(e.id).name;
+        return e;
+      });
+      body.append(
+        div(
+          "box stack tight",
+          checkBox(r.raw, selected, (v) => (selected = v)),
+          div(
+            "line",
+            name,
+            step(r.count, (n) => (r.count = n)),
+          ),
+          checkBox("Muista kirjoitusasu", false, (v) => (learn = v)),
+        ),
+      );
+    }
+    foot.append(
+      btn(
+        "Lisää valitut",
+        () => {
+          const rows = entries.map((f) => f()).filter(Boolean);
+          close();
+          return done(rows);
+        },
+        "primary",
+      ),
+    );
+  };
+  worker.postMessage(file);
+}
+export async function diagnostics() {
+  const { body } = modal("Selaintesti");
+  const space = await navigator.storage.estimate();
+  body.append(
+    note(
+      "Tallennus käytössä " +
+        Math.round(space.usage / 1e6) +
+        " / " +
+        Math.round(space.quota / 1e6) +
+        " Mt",
+    ),
+    note(
+      navigator.serviceWorker.controller
+        ? "Offline-välimuisti käytössä"
+        : "Lataa sivu uudelleen tarkistaaksesi välimuistin.",
+    ),
+    field("Testaa liittämistä", input("", "Liitä teksti tähän")),
+    btn("Vie testitiedosto", () =>
+      saveBlob(new Blob(["Ostoslista-test"]), "test.txt"),
+    ),
+    btn("Lue testitiedosto", () =>
+      choose(".txt", async (file) =>
+        flash(
+          (await file.text()) === "Ostoslista-test"
+            ? "Tuonti onnistui"
+            : "Tuntematon tiedosto",
+        ),
+      ),
+    ),
+    btn("Vertaa tallennustapoja", async () => {
+      const status = note("5 000 testituotetta…");
+      body.append(status);
+      const rows = Array.from({ length: 5000 }, (_, i) => "Tuote " + i),
+        t = performance.now();
+      const db = await new Promise((ok, fail) => {
+        const a = indexedDB.open("ostos-testi", 1);
+        a.onupgradeneeded = () => a.result.createObjectStore("rows");
+        a.onsuccess = () => ok(a.result);
+        a.onerror = () => fail(a.error);
+      });
+      const tx = db.transaction("rows", "readwrite");
+      rows.forEach((v, i) => tx.objectStore("rows").put(v, i));
+      await new Promise((ok, fail) => {
+        tx.oncomplete = ok;
+        tx.onabort = fail;
+      });
+      db.close();
+      indexedDB.deleteDatabase("ostos-testi");
+      status.textContent =
+        "IndexedDB " + Math.round(performance.now() - t) + " ms";
+      if (!window.initSqlJs)
+        await new Promise((ok, fail) => {
+          const script = document.createElement("script");
+          script.onload = ok;
+          script.onerror = fail;
+          script.src = "./sql-wasm.js";
+          document.head.append(script);
+        });
+      const SQL = await window.initSqlJs(),
+        start = performance.now(),
+        sql = new SQL.Database();
+      sql.run("CREATE TABLE rows (n TEXT); BEGIN");
+      const stmt = sql.prepare("INSERT INTO rows VALUES(?)");
+      for (const v of rows) stmt.run([v]);
+      stmt.free();
+      sql.run("COMMIT");
+      sql.export();
+      sql.close();
+      status.textContent +=
+        " · SQLite (muistissa ja vienti) " +
+        Math.round(performance.now() - start) +
+        " ms";
+    }),
+  );
+}

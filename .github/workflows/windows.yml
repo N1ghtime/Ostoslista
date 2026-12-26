@@ -70,9 +70,13 @@ jobs:
         run: flutter pub get --enforce-lockfile
       - name: Analyze
         run: flutter analyze --no-pub
+      - name: Prepare synthetic browser exchange
+        run: node tools/exchange.mjs
       - name: Database, link and widget tests
         if: success() || failure()
         run: flutter test --no-pub --reporter expanded
+      - name: Check native backup in browser codec
+        run: node tools/exchange.mjs --verify
       - name: Cache offline recognition
         if: steps.scope.outputs.native == 'true'
         id: ocr

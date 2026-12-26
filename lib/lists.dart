@@ -48,8 +48,11 @@ class ShoppingGroup {
   final List<Entry> parts;
   final int batches;
   final int servings;
+  // Preserve the richer browser draft across backup exchange and multiplication.
+  // Native ingredient edits construct a fresh group and invalidate this snapshot.
+  final String? recipeSnapshot;
 
-  ShoppingGroup(this.icon, this.name, Iterable<Entry> entries, [this.batches = 1, this.servings = 1])
+  ShoppingGroup(this.icon, this.name, Iterable<Entry> entries, [this.batches = 1, this.servings = 1, this.recipeSnapshot])
       : parts = List.unmodifiable(entries) {
     if (servings<1 || servings>999 || name.trim().isEmpty || parts.isEmpty || batches < 1 || batches > 999 ||
         parts.any((e) => e.count < 1 || e.count * batches > 999)) {
@@ -58,16 +61,16 @@ class ShoppingGroup {
   }
 
   bool linked(Catalogue catalogue) => parts.every((e) => e.linked(catalogue));
-  ShoppingGroup multiply(int n) => ShoppingGroup(icon, name, parts, n, servings);
+  ShoppingGroup multiply(int n) => ShoppingGroup(icon, name, parts, n, servings, recipeSnapshot);
   List<Entry> get totals => [
     for (final e in parts) Entry(e.name, e.count * batches, e.id),
   ];
   Map<String, dynamic> toJson() => {
-    'icon': icon, 'name': name, 'parts': parts, 'batches': batches, 'servings':servings,
+    'icon': icon, 'name': name, 'parts': parts, 'batches': batches, 'servings':servings, 'recipeV1':?recipeSnapshot,
   };
   factory ShoppingGroup.fromJson(Map<String, dynamic> data) => ShoppingGroup(
       data['icon'], data['name'],
-      (data['parts'] as List).map((e) => Entry.fromJson(e)), data['batches'],data['servings'] ?? 1);
+      (data['parts'] as List).map((e) => Entry.fromJson(e)), data['batches'],data['servings'] ?? 1, data['recipeV1']);
 }
 
 class Nutrition {

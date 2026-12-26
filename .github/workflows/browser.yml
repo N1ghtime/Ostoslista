@@ -1,0 +1,33 @@
+name: Browser companion
+on:
+  push:
+    branches: ['feature/browser-11', main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: node --test tools/browser.test.mjs
+      - run: node tools/vendor.mjs
+      - run: python ocr/android_assets.py
+      - run: node tools/build.mjs
+      - name: Test mobile and desktop layouts in Chrome
+        run: |
+          npm install --prefix build/runner --ignore-scripts --no-audit --no-fund playwright@1.56.1
+          if ($LASTEXITCODE) { exit 1 }
+          $env:NODE_PATH = "$PWD/build/runner/node_modules"
+          node tools/smoke.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Ostoslista-browser
+          path: build/site/
+          if-no-files-found: error
+          retention-days: 7

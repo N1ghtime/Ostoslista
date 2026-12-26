@@ -1,0 +1,538 @@
+import { recipeURL } from "./recipes.mjs";
+import { lower, net, purchase, productRow } from "./shop.mjs";
+export function check(ok, msg = "Tarkista tiedoston sisältö ja versio.") {
+  if (!ok) throw Error(msg);
+}
+const label = (s) => typeof s === "string" && s.trim() && s.length <= 4096;
+const id = (v) => typeof v === "string" && /^\d{1,18}$/.test(v);
+const integer = (v) => Number.isSafeInteger(v) && v > 0;
+const qty = (v) => integer(v) && v <= 999;
+export const blankList = (title = "Ostoslista") => ({
+  title,
+  items: [],
+  groups: [],
+});
+export const initial = () => ({
+  version: 2,
+  lists: [blankList()],
+  current: 0,
+  templates: [],
+  preferences: {},
+  spellings: {},
+  store: "",
+  packs: "1",
+  history: [],
+});
+export const database = () =>
+  new Promise((resolve, reject) => {
+    const req = indexedDB.open("ostoslista-browser", 1);
+    req.onupgradeneeded = () => req.result.createObjectStore("files");
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      resolve({
+        get: (k) =>
+          new Promise((ok, fail) => {
+            const a = db.transaction("files").objectStore("files").get(k);
+            a.onsuccess = () => ok(a.result);
+            a.onerror = () => fail(a.error);
+          }),
+        put: (values) =>
+          new Promise((ok, fail) => {
+            const tx = db.transaction("files", "readwrite");
+            tx.oncomplete = () => ok();
+            tx.onabort = () => fail(tx.error || Error("Tallennus keskeytyi"));
+            for (const [k, v] of Object.entries(values))
+              tx.objectStore("files").put(v, k);
+          }),
+      });
+    };
+  });
+const sha = async (s) =>
+  Array.from(
+    new Uint8Array(
+      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)),
+    ),
+    (v) => v.toString(16).padStart(2, "0"),
+  ).join("");
+export async function catalogue(text, previous) {
+  check(text.length <= 134217728);
+  const h = JSON.parse(text),
+    full = h.version === 2 && h.mode === "full";
+  check(
+    [1, 2].includes(h.version) &&
+      Array.isArray(h.products) &&
+      h.products.length &&
+      h.products.length <= 100000,
+  );
+  if (h.version === 2) {
+    const cut = text.lastIndexOf('],"sha256":');
+    check(
+      cut >= 0 &&
+        (await sha(text.slice(0, cut).replaceAll("\r\n", "\n"))) === h.sha256 &&
+        h.products.length === h.count &&
+        label(h.snapshot) &&
+        label(h.scope) &&
+        label(h.source) &&
+        Number.isFinite(Date.parse(h.date)),
+      "Tarkistussumma tai tuotemäärä ei täsmää.",
+    );
+    check(
+      full ||
+        (h.mode === "delta" &&
+          previous?.snapshot === h.base &&
+          previous.source === h.source &&
+          previous.scope === h.scope &&
+          h.snapshot !== h.base &&
+          Date.parse(h.date) >= Date.parse(previous.date)),
+      "Väärä pohjaversio.",
+    );
+  }
+  const ids = new Set(),
+    pictures = new Map(),
+    products = new Map(full ? [] : previous?.products.map((p) => [p.sokId, p]));
+  for (const p of h.products) {
+    check(
+      id(p.sokId) &&
+        !ids.has(p.sokId) &&
+        label(p.name) &&
+        label(p.pack) &&
+        ["KPL", "KG", "KGM"].includes(p.unit ?? "KPL") &&
+        (p.active === undefined || typeof p.active === "boolean"),
+    );
+    ids.add(p.sokId);
+    if (p.ean != null) check(/^(?:\d{8}|\d{12,14})$/.test(p.ean));
+    if (p.imageRef) {
+      check(
+        /^data:image\/(?:jpeg|png|webp);base64,[\w+/=]+$/.test(p.imageRef) &&
+          p.imageRef.length <= 131072,
+      );
+      if (h.version === 2) {
+        check(p.picture === (await sha(p.imageRef)));
+        pictures.set(p.picture, p.imageRef);
+      }
+    }
+    if (p.picture) {
+      check(pictures.has(p.picture));
+      p.imageRef = pictures.get(p.picture);
+    }
+    const d = p.details || {};
+    if (d.net != null || d.measure != null)
+      check(
+        Number.isFinite(d.net) && d.net > 0 && ["ml", "g"].includes(d.measure),
+      );
+    if (d.claims || d.organic != null)
+      check(
+        label(d.declarationSource) &&
+          (!d.claims ||
+            (Array.isArray(d.claims) &&
+              d.claims.every((k) => ["G", "L", "M", "V"].includes(k)))),
+      );
+    if (d.origins)
+      check(
+        Array.isArray(d.origins) &&
+          d.origins.every((k) => /^[A-Z]{2}$/.test(k)),
+      );
+    if (d.nutrition)
+      for (const [k, v] of Object.entries(d.nutrition))
+        check(
+          k === "state"
+            ? ["asSold", "prepared"].includes(v)
+            : k === "basis"
+              ? ["g", "ml"].includes(v)
+              : Number.isFinite(v) &&
+                v >= 0 &&
+                v <= (k.startsWith("k") ? 10000 : 100),
+        );
+    const offers = new Map(
+      h.mode === "delta"
+        ? products.get(p.sokId)?.prices?.map((a) => [a.store, a])
+        : [],
+    );
+    for (const a of p.prices || []) {
+      check(
+        label(a.store) &&
+          a.currency === "EUR" &&
+          integer(a.cents) &&
+          Number.isFinite(Date.parse(a.observed)),
+      );
+      if (a.from || a.until)
+        check(Date.parse(a.from) < Date.parse(a.until) && label(a.terms));
+      check(
+        !offers.has(a.store) ||
+          Date.parse(a.observed) >= Date.parse(offers.get(a.store).observed),
+      );
+      offers.set(a.store, a);
+    }
+    p.prices = [...offers.values()];
+    products.set(p.sokId, p);
+  }
+  return {
+    products: [...products.values()],
+    snapshot: h.snapshot,
+    scope: h.scope,
+    source: h.source,
+    date: h.date,
+  };
+}
+export async function exportCatalogue(c) {
+  const products = c.products,
+    seen = new Set();
+  const h = {
+    version: 2,
+    snapshot: c.snapshot || crypto.randomUUID(),
+    source: c.source || "Ostoslista",
+    scope: c.scope || "local",
+    date: c.date || new Date().toISOString(),
+    mode: "full",
+    count: products.length,
+  };
+  let out = JSON.stringify(h).slice(0, -1) + ',"products":[\n';
+  let i = 0;
+  for (const p of products) {
+    const row = { ...p };
+    if (p.imageRef) {
+      row.picture = await sha(p.imageRef);
+      if (seen.has(row.picture)) delete row.imageRef;
+      seen.add(row.picture);
+    }
+    out += (i++ ? "," : "") + JSON.stringify(row) + "\n";
+  }
+  return out + '],"sha256":"' + (await sha(out)) + '"}\n';
+}
+export function validate(state) {
+  check(
+    state.version === 2 &&
+      Array.isArray(state.lists) &&
+      state.lists.length &&
+      Number.isInteger(state.current) &&
+      state.lists[state.current] &&
+      Array.isArray(state.templates),
+  );
+  function row(r) {
+    check(
+      label(r.term) &&
+        label(r.raw) &&
+        (!r.id || id(r.id)) &&
+        qty(r.count) &&
+        ["buy", "omit", "home"].includes(r.status),
+    );
+    check(
+      r.amount == null ||
+        (Number.isFinite(r.amount) && r.amount > 0 && r.amount <= 1e8),
+    );
+    check(!r.choices || (Array.isArray(r.choices) && r.choices.every(label)));
+  }
+  function group(g) {
+    check(
+      label(g.name) &&
+        label(g.icon) &&
+        Array.isArray(g.parts) &&
+        g.parts.length > 0 &&
+        qty(g.batches) &&
+        qty(g.servings) &&
+        qty(g.base),
+    );
+    if (g.url) recipeURL(g.url);
+    g.parts.forEach(row);
+  }
+  state.templates.forEach(group);
+  for (const l of state.lists) {
+    check(label(l.title));
+    l.groups.forEach(group);
+    l.items.forEach(row);
+    if (l.photo)
+      check(typeof l.photo === "string" && /^[\w+/=]+$/.test(l.photo));
+  }
+  for (const [k, v] of Object.entries(state.preferences))
+    check(label(k) && id(v));
+  for (const [k, v] of Object.entries(state.spellings))
+    check(label(k) && label(v));
+  check(
+    typeof state.store === "string" &&
+      ["0", "1"].includes(state.packs) &&
+      Array.isArray(state.history),
+  );
+  for (const x of state.history) check(label(x.name) && qty(x.count));
+  return state;
+}
+function fromEntry(e) {
+  check(label(e.name) && qty(e.count) && (e.id == null || id(e.id)));
+  const r = productRow({ name: e.name, sokId: e.id }, e.count);
+  if (e.used != null) {
+    check(integer(e.used) && ["g", "ml"].includes(e.measure));
+    Object.assign(r, { explicit: false, amount: e.used, unit: e.measure });
+  }
+  return r;
+}
+function fromGroup(g) {
+  check(g.parts.length > 0 && qty(g.batches));
+  if (g.recipeV1) {
+    const original = JSON.parse(g.recipeV1);
+    check(original.name === g.name);
+    return { ...original, batches: g.batches };
+  }
+  return {
+    icon: g.icon,
+    name: g.name,
+    parts: g.parts.map(fromEntry),
+    batches: g.batches,
+    servings: g.servings || 1,
+    base: g.servings || 1,
+  };
+}
+export async function readBackup(file) {
+  check(file.size <= 128 * 1024 * 1024);
+  const reader = file
+    .stream()
+    .pipeThrough(new DecompressionStream("gzip"))
+    .getReader();
+  let total = 0,
+    text = "",
+    decoder = new TextDecoder("utf-8", { fatal: true });
+  while (true) {
+    let { value, done } = await reader.read();
+    if (done) break;
+    total += value.length;
+    if (total > 192 * 1024 * 1024) {
+      await reader.cancel();
+      throw Error("Liian suuri tiedosto.");
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+  text += decoder.decode();
+  const records = text
+    .trim()
+    .split(/\r?\n/)
+    .map((s) => JSON.parse(s));
+  const head = records.shift();
+  if (head.format === "ostoslista-web" && records.length === 0)
+    return validate(head.data);
+  check(
+    head.version === 1 &&
+      head.format === "ostoslista" &&
+      records.pop()?.type === "end" &&
+      Number.isFinite(Date.parse(head.createdUtc)),
+  );
+  const s = initial(),
+    lists = new Map(),
+    seen = new Set(),
+    photos = new Map();
+  for (const r of records) {
+    check(!seen.has(r.type));
+    if (["settings", "preferences", "spellings"].includes(r.type))
+      seen.add(r.type);
+    switch (r.type) {
+      case "settings":
+        s.store = r.values.store || "";
+        s.packs = r.values.packs;
+        s.current = r.values.current;
+        break;
+      case "spellings":
+      case "preferences":
+        s[r.type] = r.values;
+        break;
+      case "template":
+        s.templates.push(fromGroup(r.group));
+        break;
+      case "list":
+        check(head.history && integer(r.id) && !lists.has(r.id));
+        lists.set(r.id, {
+          title: r.title,
+          groups: r.groups.map(fromGroup),
+          items: r.items.map(fromEntry),
+        });
+        break;
+      case "photo":
+        check(head.photos && !photos.has(r.listId));
+        photos.set(r.listId, r.base64);
+        break;
+      default:
+        throw Error("Tuntematon tietue.");
+    }
+  }
+  const c = head.counts;
+  check(
+    seen.size === 3 &&
+      c.preferences === Object.keys(s.preferences).length &&
+      c.spellings === Object.keys(s.spellings).length &&
+      s.templates.length === c.templates &&
+      c.lists === lists.size &&
+      photos.size === c.photos,
+  );
+  if (head.history) {
+    s.lists = [...lists.values()];
+    s.current = [...lists.keys()].indexOf(s.current);
+  } else {
+    s.current = 0;
+    s.withoutLists = true;
+  }
+  for (const [id, photo] of photos) {
+    if (!lists.has(id)) {
+      check(!head.history);
+      const l = blankList("Tuotu kuva");
+      s.lists.push(l);
+      lists.set(id, l);
+    }
+    lists.get(id).photo = photo;
+  }
+  return validate(s);
+}
+export function merge(local, incoming, mode) {
+  const replace = mode === "replace",
+    prefer = mode === "incoming",
+    s = structuredClone(replace ? incoming : local);
+  if (!replace) {
+    for (const k of ["preferences", "spellings"])
+      s[k] = prefer
+        ? { ...local[k], ...incoming[k] }
+        : { ...incoming[k], ...local[k] };
+    const m = new Map(local.templates.map((g) => [lower(g.name), g]));
+    for (const g of incoming.templates)
+      if (prefer || !m.has(lower(g.name))) m.set(lower(g.name), g);
+    s.templates = [...m.values()];
+    if (prefer || !s.store) s.store = incoming.store;
+    if (prefer) s.packs = incoming.packs;
+    s.history.push(...incoming.history);
+    s.lists.push(...incoming.lists.slice(incoming.withoutLists ? 1 : 0));
+  } else if (incoming.withoutLists) {
+    s.lists = [...local.lists, ...incoming.lists.slice(1)];
+    s.current = local.current;
+  }
+  delete s.withoutLists;
+  return validate(s);
+}
+export function backup(s) {
+  return gzip(JSON.stringify({ format: "ostoslista-web", data: validate(s) }));
+}
+function gzip(text) {
+  return new Response(
+    new Blob([text]).stream().pipeThrough(new CompressionStream("gzip")),
+  ).blob();
+}
+export function nativeBackup(s, map) {
+  const data = [];
+  const add = (r) => data.push(JSON.stringify(r));
+  const group = (g) => {
+    const parts = g.parts
+      .filter((r) => r.status === "buy")
+      .map((r) => {
+        const p = map.get(r.id),
+          value = purchase(r, { ...g, batches: 1 }, p),
+          usage = value?.usage;
+        if (
+          value &&
+          usage &&
+          !p.details?.net &&
+          value.count * g.batches <= 999 &&
+          usage.amount === value.count * (net(p)?.amount || 0)
+        )
+          return { name: p.name, id: p.sokId, count: value.count };
+        if (
+          !value ||
+          value.count * g.batches > 999 ||
+          (usage &&
+            (!p.details?.net || usage.unit === "kpl" || !integer(usage.amount)))
+        )
+          return { name: r.raw, id: null, count: 1 };
+        return {
+          name: p.name,
+          id: r.id,
+          count: value.count,
+          ...(usage ? { used: usage.amount, measure: usage.unit } : {}),
+        };
+      });
+    check(parts.length, "Ryhmällä ei ole ostettavia aineksia.");
+    return {
+      name: g.name,
+      icon: g.icon,
+      batches: g.batches,
+      servings: g.servings,
+      parts,
+      recipeV1: JSON.stringify(g),
+    };
+  };
+  const photos = s.lists.filter((l) => l.photo).length;
+  add({
+    format: "ostoslista",
+    version: 1,
+    history: true,
+    photos: !!photos,
+    createdUtc: new Date().toISOString(),
+    counts: {
+      templates: s.templates.length,
+      preferences: Object.keys(s.preferences).length,
+      spellings: Object.keys(s.spellings).length,
+      lists: s.lists.length,
+      photos,
+    },
+  });
+  add({
+    type: "settings",
+    values: {
+      current: s.current + 1,
+      packs: s.packs,
+      ...(s.store ? { store: s.store } : {}),
+    },
+  });
+  for (const type of ["preferences", "spellings"])
+    add({ type, values: s[type] });
+  s.templates.forEach((g, i) =>
+    add({ type: "template", id: i + 1, group: group(g) }),
+  );
+  s.lists.forEach((l, i) => {
+    add({
+      type: "list",
+      title: l.title,
+      id: i + 1,
+      updatedMicros: Date.now() * 1000,
+      items: l.items.map((r) => ({ name: r.term, count: r.count, id: r.id })),
+      groups: l.groups.map(group),
+    });
+    if (l.photo) add({ type: "photo", listId: i + 1, base64: l.photo });
+  });
+  add({ type: "end" });
+  return gzip(data.join("\n") + "\n");
+}
+export function historyRows(s) {
+  const rows = s
+    .replace(/^\uFEFF/, "")
+    .trim()
+    .split(/\r?\n/);
+  const sep = rows[0].includes(";") ? ";" : rows[0].includes("\t") ? "\t" : ",";
+  function split(l) {
+    const out = [""];
+    let quote = false;
+    for (let i = 0; i < l.length; i++) {
+      if (l[i] === '"') {
+        if (quote && l[i + 1] === '"') {
+          out[out.length - 1] += '"';
+          i++;
+        } else quote = !quote;
+      } else if (!quote && l[i] === sep) out.push("");
+      else out[out.length - 1] += l[i];
+    }
+    check(!quote);
+    return out.map((x) => x.trim());
+  }
+  const keys = split(rows.shift()).map(lower);
+  const n = keys.findIndex((x) =>
+    ["tuote", "tuotenimi", "tuotteen nimi", "name", "product"].includes(x),
+  );
+  const count = keys.findIndex((x) =>
+    ["määrä", "kpl", "count", "quantity"].includes(x),
+  );
+  const code = keys.indexOf("ean");
+  check(
+    n >= 0 && rows.length <= 10000,
+    "Tarvitaan CSV-sarake Tuote tai Tuotenimi.",
+  );
+  return rows
+    .map(split)
+    .filter((r) => label(r[n]))
+    .map((r) => ({
+      name: r[n],
+      count: qty(Number(r[count])) ? Number(r[count]) : 1,
+      ean: /^\d{8,14}$/.test(r[code]) ? r[code] : "",
+    }));
+}

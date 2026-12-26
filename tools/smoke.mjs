@@ -1,0 +1,93 @@
+import { createRequire } from "node:module";
+import assert from "node:assert/strict";
+import { server } from "./server.mjs";
+const { chromium } = createRequire(import.meta.url)("playwright");
+const srv = server({
+  reader: async () => ({
+    name: "Testiateria",
+    yieldText: "6",
+    text: "400 g makaroneja\n2 kpl ei-osumaa",
+  }),
+}).listen(4176, "127.0.0.1");
+const browser = await chromium.launch({
+  channel: process.env.BROWSER_CHANNEL || "chrome",
+  headless: true,
+});
+try {
+  const page = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+  });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.setDefaultTimeout(4500);
+  const press = (name, root = page) =>
+    root.getByRole("button", { name, exact: true }).first().click();
+  const modal = () => page.locator("dialog[open]").last();
+  const shot = (name) => page.screenshot({ path: "build/" + name + ".png" });
+  try {
+    await page.goto("http://127.0.0.1:4176/");
+    await page.waitForSelector("h1");
+    await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+    await page.reload();
+    await press("Omat ryhmät");
+    await press("Luo reseptilinkistä");
+    await page
+      .getByPlaceholder("https://…")
+      .fill("https://www.valio.fi/reseptit/testi/");
+    await press("Tuo resepti");
+
+    await page.getByText("Resepti luettu", { exact: false }).waitFor();
+    await press("Tarkista ainekset");
+    await shot("recipe");
+    await modal().getByText("Ei osumaa", { exact: false }).first().click();
+    await modal().getByPlaceholder("Hae tuotteita").fill("banaani");
+    await modal().getByText("Banaani", { exact: true }).first().click();
+    await press("Tallenna ja lisää");
+    await press("Tarkista ostokset");
+    const href = await modal()
+      .getByText("Avaa S-kaupassa")
+      .getAttribute("href");
+    assert.match(href, /^https:\/\/www.s-kaupat.fi\/ostoskoriin\//);
+    await press("Sulje", modal());
+    await press("Lisää tuotteita");
+    await modal().getByPlaceholder("Hae tuotteita").fill("maito");
+    await modal().getByText("Kevytmaito", { exact: true }).first().click();
+    await press("Lisää", modal());
+    await press("Valmis", modal());
+    await page.context().setOffline(true);
+    await page.reload();
+    await page.getByText("Kevytmaito", { exact: true }).waitFor();
+    await page.getByText("Testiateria", { exact: true }).first().waitFor();
+    await shot("list");
+    assert.equal(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+      true,
+    );
+    await page.context().setOffline(false);
+    await press("Asetukset");
+    await press("Testaa selain");
+    await press("Vertaa tallennustapoja");
+    console.log(await page.getByText(/SQLite.*ms/).innerText());
+    await press("Sulje", modal());
+    await page.setViewportSize({ width: 1280, height: 840 });
+    await press("Ostoslista");
+    await shot("desktop");
+    assert.deepEqual(errors, []);
+    console.log("Browser smoke OK");
+  } catch (e) {
+    console.error(
+      errors,
+      await page
+        .locator("body")
+        .innerText()
+        .then((s) => s.slice(-600)),
+    );
+    throw e;
+  }
+} finally {
+  await browser.close();
+  srv.close();
+}
