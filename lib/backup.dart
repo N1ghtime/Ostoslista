@@ -35,6 +35,7 @@ Stream<List<int>> _records(Lists lists, BackupOptions options) async* {
     yield line({
       'type': 'settings',
       'values': {
+        'store': ?lists.getSetting('store'),
         'packs': lists.getSetting('packs') ?? '1',
         if (options.history) 'current': lists.current,
       },

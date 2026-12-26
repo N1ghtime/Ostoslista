@@ -6,6 +6,7 @@ import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'lists.dart';
+import 'product_ui.dart';
 import 'backup_ui.dart';
 import 'groups.dart';
 import 'catalogue_ui.dart';
@@ -165,11 +166,20 @@ class _EditorState extends State<Editor> {
                 );
                 if (result != null && ctx.mounted && mounted) {
                   Navigator.pop(ctx);
+                  db.refreshStore();
                   setState(() => load(db.current));
                   message(result);
                 }
               },
             ),
+          if (db.catalogue.manifest case final h?)
+            Text("${h['source']} · ${h['scope']} · ${h['date']}"),
+          if (db.catalogue.stores.isNotEmpty)
+            DropdownButton<String>(isExpanded:true,value:db.catalogue.store,
+              hint: const Text('Valitse myymälä'),
+              items:[for(final store in db.catalogue.stores)
+                DropdownMenuItem(value:store,child:Text(store))],
+              onChanged:(store)=>update(()=>db.catalogue.selectStore(store))),
           const Text('Omat tuotevalinnat'),
           if (db.preferences.isEmpty) const Text('Ei muistettuja valintoja'),
           for (final pair in db.preferences.entries)
@@ -195,6 +205,7 @@ class _EditorState extends State<Editor> {
               onTap: () async {
                 if (await pickCatalogue(ctx, db.catalogue) && ctx.mounted) {
                   Navigator.pop(ctx);
+                  db.refreshStore();
                   message('Tuoteluettelo päivitetty.');
                 }
               },
@@ -452,12 +463,14 @@ class _EditorState extends State<Editor> {
           Text(p?.name ?? entry.name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
           if (p == null) const Text('Korjaa tuotteen linkitys', style: TextStyle(color: Color(0xff994019)))
           else if (showPacks) Text(p.pack, style: const TextStyle(color: pine)),
+          if (p != null) Facts(db.catalogue,p),
           if (p != null && db.preferred(entry.name)?.id == p.id)
             Text('★ ${entry.name}', style: const TextStyle(color: pine)),
           const Text('Valitse tuote ›', style: TextStyle(color: pine, fontSize: 12)),
         ])),
           ]))),
         Row(mainAxisSize: MainAxisSize.min, children: [
+          if (p != null) DetailsButton(db.catalogue,p),
           IconButton(tooltip: 'Vähennä', onPressed: entry.count == 1 ? null : () => quantity(i, entry.count - 1), icon: const Icon(Icons.remove)),
           Text('${entry.count} kpl'),
           IconButton(tooltip: 'Lisää yksi', onPressed: entry.count >= 999 ? null : () => quantity(i, entry.count + 1), icon: const Icon(Icons.add)),

@@ -15,7 +15,7 @@ const product = {
 
 String snapshot(List<Data> items,{String? base,String id='first'}) {
   final header = jsonEncode({'version':2,'mode':base==null?'full':'delta','snapshot':id,
-    'count':items.length,'date':date,'scope':'Test','source':'Generated',if(base!=null)'base':base});
+    'count':items.length,'date':date,'scope':'Test','source':'Generated','base':?base});
   final text = '${header.substring(0,header.length-1)},"products":[\n${items.map(jsonEncode).join('\n,')}\n';
   return '$text],"sha256":"${sha256.convert(utf8.encode(text))}"}\n';
 }

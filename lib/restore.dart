@@ -52,6 +52,7 @@ class RestorePlan {
   final preferences = <String,String>{};
   final spellings = <String,String>{};
   late final String packs;
+  String? store;
   int? current;
   bool get history => current != null;
 
@@ -161,6 +162,7 @@ class RestorePlan {
     final corrections = target.spellings;
     final groups = target.templates.values.map((g) => _key(g.name)).toSet();
     return [
+      if (store != null && target.getSetting('store') != null && target.getSetting('store') != store) 'Myymälä',
       if (target.getSetting('packs') != null && target.getSetting('packs') != packs) 'Pakkaustiedot',
       for (final p in preferences.entries)
         if (local.containsKey(p.key) && local[p.key] != p.value) 'Tuote: ${p.key}',
@@ -193,6 +195,9 @@ class RestorePlan {
           db.execute('DELETE FROM list_groups');
           db.execute('DELETE FROM lists');
         }
+      }
+      if (store != null && (replace || incoming || target.getSetting('store') == null)) {
+        target.setSetting('store', store!);
       }
       if (replace || incoming || target.getSetting('packs') == null) {
         target.setSetting('packs', packs);

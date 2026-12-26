@@ -89,8 +89,16 @@ class Lists {
  db.execute('CREATE TABLE IF NOT EXISTS preferences(term TEXT PRIMARY KEY, sok_id TEXT NOT NULL)');
  db.execute('CREATE TABLE IF NOT EXISTS group_templates(id INTEGER PRIMARY KEY, body TEXT NOT NULL)');
  db.execute('CREATE TABLE IF NOT EXISTS list_groups(list_id INTEGER PRIMARY KEY REFERENCES lists(id) ON DELETE CASCADE, body TEXT NOT NULL)');
+ catalogue.onStore = (value) => setSetting('store',value);
+ refreshStore();
  if(all.isEmpty) create('Ostoslista');
  }
+ void refreshStore() {
+   final saved = getSetting('store');
+   final stores = catalogue.stores;
+   catalogue.store = stores.contains(saved) ? saved : stores.length == 1 ? stores.first : null;
+ }
+
  Map<int,ShoppingGroup> get templates => {
    for (final row in db.select('SELECT * FROM group_templates ORDER BY id'))
      row['id'] as int: ShoppingGroup.fromJson(jsonDecode(row['body'])),

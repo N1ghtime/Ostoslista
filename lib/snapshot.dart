@@ -96,7 +96,7 @@ const _suffix = ',"products":[';
 
 Data _manifest(String line) {
   _require(line.startsWith(_prefix) && line.endsWith(_suffix));
-  final Data h = jsonDecode(line.substring(0,line.length-_suffix.length)+'}');
+  final Data h = jsonDecode('${line.substring(0,line.length-_suffix.length)}}');
   _fields(h, {'version','snapshot','source','scope','date','count','base','mode'});
   _require(h['version'] == 2 && h['count'] is int && h['count'] > 0 && h['count'] <= 1000000);
   for (final k in ['snapshot','source','scope']) {
@@ -224,13 +224,14 @@ extension Snapshots on Catalogue {
       }
       _require(finished);
       if (!delta) {
-        _db.execute('''UPDATE products SET active=0, image_ref=NULL
+        _db.execute('''DELETE FROM products
           WHERE sok_id NOT IN (SELECT id FROM changes)''');
         _db.execute('DELETE FROM details WHERE id NOT IN (SELECT id FROM changes)');
         _db.execute('DELETE FROM prices WHERE id NOT IN (SELECT id FROM changes)');
       }
       _db.execute('DROP TABLE incoming');
       _db.execute('DELETE FROM pictures WHERE hash NOT IN (SELECT picture FROM details WHERE picture IS NOT NULL)');
+      mark('replaced','1');
       mark('header', jsonEncode(head));
       _db.execute('COMMIT');
     } catch (_) {
@@ -333,7 +334,7 @@ extension Snapshots on Catalogue {
           final item = {
             'sokId':id,'name':row['name'],'pack':row['pack'],'unit':row['unit'],'active':row['active']==1,
             for(final k in ['ean','brand','category']) if(row[k]!=null) k:row[k],
-            if(hash!=null) 'picture':hash,
+            'picture':?hash,
             if(first) 'imageRef':ref,
             if(row['data']!=null) 'details':jsonDecode(row['data']),
             'prices':[for(final p in _db.select('SELECT data FROM prices WHERE id=? ORDER BY store',[id]))

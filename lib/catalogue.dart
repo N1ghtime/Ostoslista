@@ -110,7 +110,23 @@ class ImportBatch {
   }
 }
 
+const saleWindow = Duration(hours:48);
+
+bool currentSale(Data? p, DateTime now) {
+  if (p == null || p['from']==null || p['available']==false) return false;
+  final t = now.millisecondsSinceEpoch;
+  final age = t - _time(p['observed']);
+  return age >= 0 && age <= saleWindow.inMilliseconds &&
+      _time(p['from']) <= t && t < _time(p['until']);
+}
+
 class Catalogue {
+  String? store;
+  void Function(String)? onStore;
+  void selectStore(String? value) {
+    store = value;
+    onStore?.call(value ?? '');
+  }
   final Database _db;
   final String path;
   Catalogue(this.path) : _db = sqlite3.open(path) {
@@ -121,7 +137,7 @@ class Catalogue {
     _db.execute('CREATE INDEX IF NOT EXISTS by_name ON products(active,name,sok_id)');
     _db.execute('CREATE INDEX IF NOT EXISTS by_ean ON products(ean)');
     _upgrade();
-    if (manifest != null) return;
+    if (marker('replaced') != null) return;
     final seed = _db.prepare('''INSERT OR IGNORE INTO products(sok_id,name,pack,ean,unit,active,updated)
       VALUES(?,?,?,?,'KPL',1,CURRENT_TIMESTAMP)''');
     try {

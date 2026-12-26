@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
 import 'package:material_ui/material_ui.dart';
 import 'lists.dart';
+import 'product_ui.dart';
 
 typedef Choice = ({Product product, int count, String? rememberTerm});
 
@@ -283,10 +284,10 @@ class _PickerState extends State<_Picker> {
             if (pin?.id == p.id) const Text('★ Oma valinta'),
             Text(p.name, style: const TextStyle(fontWeight: FontWeight.w600)),
             Text(p.pack),
+            Facts(widget.catalogue,p),
             if (quantity > 0) Text('Lisätty $quantity kpl', style: const TextStyle(color: Color(0xff145745))),
           ])),
-          Icon(active ? Icons.check_circle : Icons.radio_button_unchecked,
-            color: active ? const Color(0xff145745) : Colors.grey),
+          DetailsButton(widget.catalogue,p),
         ])),
       ),
     ));
