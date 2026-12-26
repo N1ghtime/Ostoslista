@@ -143,7 +143,7 @@ class _PickerState extends State<_Picker> {
 
   void reset() {
     selected = null;
-    count = 1;
+    count = session == null ? widget.count : 1;
     error = null;
     remember = false;
   }

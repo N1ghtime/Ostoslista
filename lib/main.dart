@@ -558,8 +558,9 @@ class _EditorState extends State<Editor> {
         ])),
         actions: [
           IconButton(tooltip: 'Uusi ostoslista', onPressed: newList, icon: const Icon(Icons.add_circle_outline)),
-          IconButton(tooltip: 'Ostoslistan kuva', onPressed: camera,
-            icon: Badge(isLabelVisible: photo != null, child: const Icon(Icons.camera_alt_outlined))),
+          Semantics(label: 'Ostoslistan kuva', button:true, onTap:camera,
+            child: ExcludeSemantics(child: IconButton(tooltip: 'Ostoslistan kuva', onPressed: camera,
+              icon: Badge(isLabelVisible: photo != null, child: const Icon(Icons.camera_alt_outlined))))),
           IconButton(tooltip: 'Asetukset', onPressed: settings, icon: const Icon(Icons.settings_outlined)),
         ],
       ),

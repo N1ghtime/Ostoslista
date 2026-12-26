@@ -105,6 +105,8 @@ class RestorePlan {
       switch (type) {
         case 'settings':
           final _Map values = row['values'];
+          store = values['store'];
+          _check(store == null || store!.length <= 512);
           packs = values['packs'];
           _check(packs == '0' || packs == '1');
           if (header['history']) current = _id(values['current']);

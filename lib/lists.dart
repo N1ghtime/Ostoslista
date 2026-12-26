@@ -81,7 +81,9 @@ class Nutrition {
       foods++;
       final Data? n = m['nutrition'];
       if (n==null || n['state']!='asSold' || n['basis']!=m['measure'] ||
-          m['net']==null || !e.linked(catalogue)) continue;
+          m['net']==null || !e.linked(catalogue)) {
+        continue;
+      }
       final num amount = e.used ?? (m['net'] * e.count);
       for (final k in nutrients) {
         final num? value = n[k];

@@ -251,8 +251,10 @@ class MealSummary extends StatelessWidget {
     final stats = Nutrition(group,catalogue);
     if (stats.foods==0) return const SizedBox.shrink();
     final servings = group.servings*group.batches;
-    if (stats.values.isEmpty) return const Padding(
+    if (stats.values.isEmpty) {
+      return const Padding(
       padding: EdgeInsets.all(8), child: Text('Ravintoarvio puuttuu. Tarkista tuotteiden tiedot.'));
+    }
     return ExpansionTile(
       title: Text('Ravintoarvio · $servings annosta'),
       subtitle: const Text('Tunnetut määrät · yhteensä ja annosta kohti'),
