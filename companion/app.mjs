@@ -301,7 +301,7 @@ function picker({ term = "", row, onPick, multi = false }) {
       const box = div("row");
       const pick = async (n) => {
         await onPick(p, n);
-        if (remember) {
+        if (remember && term.trim()) {
           s.preferences[prefKey(term)] = p.sokId;
           await save();
         }
@@ -656,8 +656,7 @@ function importRecipe() {
     portion = input("", "Alkuperäinen annosmäärä", "number"),
     text = input("", "Yksi aines riville", "textarea"),
     status = stack();
-  let source = "",
-    yieldText = "";
+  let yieldText = "";
   const fill = (r) => {
     name.value = r.name;
     text.value = r.text;
@@ -669,12 +668,11 @@ function importRecipe() {
   };
   const open = () => {
     const u = recipeURL(url.value);
-    source = u;
     url.value = u;
     return u;
   };
   const get = btn(
-    "Tuo resepti",
+    location.hostname.endsWith("github.io") ? "Avaa linkki" : "Tuo resepti",
     async () => {
       const u = open();
 
@@ -725,15 +723,28 @@ function importRecipe() {
   );
   body.append(
     note(
-      "Liitä linkki tai pelkät ainekset. Linkkihaku lähettää vain reseptiosoitteen lukupalveluun.",
+      location.hostname.endsWith("github.io")
+        ? "Liitä ainekset tai tuo .resepti- tai HTML-tiedosto. Linkki avaa alkuperäisen reseptin."
+        : "Liitä linkki tai pelkät ainekset. Linkkihaku lähettää vain reseptiosoitteen lukupalveluun.",
     ),
     field("Reseptilinkki", url),
     actions(
       get,
-      btn("Tuo HTML", () =>
-        choose(".html,.htm", async (file) => {
+      btn("Tuo tiedosto", () =>
+        choose(".html,.htm,.resepti", async (file) => {
           check(file.size <= 4000000);
-          fill(extract(await file.text()));
+          if (/\.resepti$/i.test(file.name)) {
+            const data = JSON.parse(await file.text());
+            check(
+              data.version === 1 &&
+                typeof data.name === "string" &&
+                typeof data.yieldText === "string" &&
+                typeof data.text === "string",
+            );
+            readLines(data.text);
+            url.value = data.url ? recipeURL(data.url) : "";
+            fill(data);
+          } else fill(extract(await file.text(), url.value ? open() : ""));
         }),
       ),
     ),
@@ -750,6 +761,20 @@ function importRecipe() {
     field("Nimi", name),
     field("Annoksia lähteessä", portion),
     field("Liitä ainekset", text),
+    btn("Vie aineslista tiedostoon", () => {
+      readLines(text.value);
+      const data = {
+        version: 1,
+        url: url.value ? open() : "",
+        name: name.value.trim() || "Resepti",
+        text: text.value,
+        yieldText: portion.value || yieldText,
+      };
+      saveBlob(new Blob([JSON.stringify(data)]), "Ostoslista.resepti");
+    }),
+    note(
+      "Voit avata .resepti-tiedoston toisella laitteella valinnalla Tuo tiedosto. Myös tallennettu HTML-sivu käy.",
+    ),
   );
   foot.append(
     btn(
@@ -830,22 +855,24 @@ function edit(original, mode = "new", idx = -1) {
           " annosta",
       ),
       note(
-        "Proteiinia " +
-          fmt(nu.protein / (g.servings * g.batches)) +
-          " g (" +
-          nu.known +
-          "/" +
-          nu.foods +
-          ") · " +
-          fmt(nu.kcal / (g.servings * g.batches)) +
-          " kcal (" +
-          nu.energy +
-          "/" +
-          nu.foods +
-          ") / annos" +
-          (nu.known < nu.foods || nu.energy < nu.foods
-            ? " · osittainen arvio"
-            : ""),
+        nu.known === 0 && nu.energy === 0
+          ? "Ravintoarvot puuttuvat"
+          : "Proteiinia " +
+              fmt(nu.protein / (g.servings * g.batches)) +
+              " g (" +
+              nu.known +
+              "/" +
+              nu.foods +
+              ") · " +
+              fmt(nu.kcal / (g.servings * g.batches)) +
+              " kcal (" +
+              nu.energy +
+              "/" +
+              nu.foods +
+              ") / annos" +
+              (nu.known < nu.foods || nu.energy < nu.foods
+                ? " · osittainen arvio"
+                : ""),
       ),
     );
     for (const r of [...g.parts].sort(
@@ -971,7 +998,10 @@ function edit(original, mode = "new", idx = -1) {
             ),
           );
           amountInput.oninput = () => {
-            r.amount = +amountInput.value || null;
+            r.amount =
+              +amountInput.value > 0 && +amountInput.value <= 1e8
+                ? +amountInput.value
+                : null;
             r.decision = true;
           };
           u.onchange = () => {
@@ -996,6 +1026,24 @@ function edit(original, mode = "new", idx = -1) {
                 (value && r.status === "buy"
                   ? " · Osta " + value.count + " pakkausta"
                   : ""),
+            ),
+          );
+        if (pending(r) && !p)
+          box.append(
+            actions(
+              btn("Korjaa tekstiä", () => {
+                const raw = prompt("Korjaa aines ja määrä", r.raw)?.trim();
+                if (!raw) return;
+                check(raw.length < 1000);
+                const updated = ingredient(raw, r.section);
+                suggest(updated, index, s.preferences, s.store);
+                g.parts[g.parts.indexOf(r)] = updated;
+                refresh();
+              }),
+              btn("Kopioi hakusana", () =>
+                navigator.clipboard.writeText(r.term),
+              ),
+              link("S-kaupat", "https://www.s-kaupat.fi/"),
             ),
           );
         if (pending(r))

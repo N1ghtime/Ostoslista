@@ -1,5 +1,7 @@
 # Ostoslista
 
+[Open the browser companion](https://n1ghtime.github.io/Ostoslista/) · [Browser instructions, local recipe reader and backup compatibility](BROWSER.md)
+
 Finnish grocery list editor for Windows and Android. Create a list with the plus icon, rename it with the pencil, and switch between lists using the history icon. Changes are saved in SQLite under the app support directory.
 
 Tap **Hae tuotteita** to open catalogue search. Tap a result, adjust the quantity, then press green **Lisää** or swipe right. The red cross or a left swipe cancels the pending selection. The result list stays open. Use **Kumoa** for the last addition and **Valmis** to return. Enter confirms and Escape cancels. The same controls add to an unsaved group draft.

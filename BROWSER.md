@@ -1,0 +1,39 @@
+# Ostoslista in a browser
+
+Open [Ostoslista](https://n1ghtime.github.io/Ostoslista/) in a permitted current Chrome or Edge profile. No install or sign-in is required. The public site runs the static companion. The local PC edition also has a recipe reader. These are separate browser origins and have separate local data. Back up before changing devices, origins or profiles.
+
+## Quick start
+
+1. Open **Asetukset → Testaa selain**. Check file download and import, paste and persistent storage on the managed device. Close and reopen the same URL. Private browsing and device policy can clear storage.
+2. **Tuo luettelo** reads the native v1 product list or checksummed v2 full or delta file. The browser limit is 128 MiB / 100,000 rows. Export the catalogue separately from your backup. The public starter is generated from the existing 43 native defaults. Store prices are dated observations.
+3. **Omat ryhmät → Luo reseptilinkistä** accepts ingredient text, a saved HTML page or an Ostoslista .resepti file. A supported URL can be opened on the public site. Automatic retrieval requires the local edition. Copy only ingredient rows if access is denied. Confirm a numeric base yield for ranges. Use **Vie aineslista tiedostoon** on the PC to send a single recipe to your phone, then **Tuo tiedosto** on the phone.
+4. Tap a suggested product or the text-only row to search. Change the query to search all catalogue products. Choose **Muista valinta** to remember an explicit substitution. Confirm quantities, alternatives and any changes of unit. Use **Aseta paketit käsin** if the ingredient and pack units cannot be compared. Review dietary declarations on the actual product.
+5. Save the meal or add an independent shopping copy. Text-only rows can stay in the meal and list. Resolve, exclude or mark them at home before opening the S-kaupat preview. Only active KPL items with SOK identifiers are transferred. The app does not order or pay for anything.
+6. **Asetukset → Ostohistoria → Tuo ZIP tai CSV** accepts an S Group export. Choose a report and tick individual products. The reader opens only the selected entry from the two supported paths and extracts product fields. An EAN can find a local product but cannot create a checkout identifier. Historical quantities are never repeated as new purchases automatically.
+7. For handwriting, use **Asetukset → Valmistele tunnistus** once online after an update. About 24 MB of additional assets are cached locally. Review the proposed words, spellings and quantities. A new picture is processed locally and discarded after review.
+8. **Vie varmuuskopio** writes a private .ostosweb file with all personal data including imported history. **Vie puhelinsovellukseen** writes the native .ostoslista format with lists, groups, preferences, spelling corrections and existing photos. Native exchange omits browser purchase history. Updated native builds preserve recipe metadata when multiplying or restoring groups. Editing native ingredients creates a new native group without that metadata. Older native versions can drop the extra fields. Keep a full browser backup. **Palauta** previews conflicts and lets you merge or replace. A local safety copy is saved in the same transaction. Export a separate copy before clearing site storage.
+
+## Local build
+
+Use Node 24, Python 3.10+ and tar. From the repository root run
+
+```sh
+node tools/vendor.mjs
+python ocr/android_assets.py
+node tools/build.mjs
+node tools/server.mjs
+```
+
+Open [the local app](http://127.0.0.1:4173/). Stop the process with Ctrl+C. The local server binds only to loopback. It accepts a user-requested public recipe on an allowlisted host, checks the destination, rejects redirects, bounds response size and returns ingredients without executing publisher scripts. Never expose this development server directly to the network. The GitHub Pages build has no server or third-party proxy. Use only material you may import for private use.
+
+The web UI uses native browser JavaScript modules, service workers, IndexedDB and a dedicated ONNX Web worker. The Flutter apps retain their Dart and SQLite implementation. The starter selection, OCR assets and file contracts are shared. Browser pack arithmetic and ranking run independently, so cross-platform exchange and link tests are required when changing the formats. S-ryhmä is the sole active retailer. Recipe source domains do not change the shopping destination.
+
+## Recipe coverage
+
+The generic reader supports Recipe JSON-LD arrays and graphs, section labels in certain tables or lists, a Martat paragraph layout, and pasted text. Publisher pages vary over time. One accessible example each was parsed from Myllyn Paras, Yhteishyvä, Valio, Snellman, Kotikokki, Soppa365, Meillä kotona, Kinuskikissa, Martat, Arla, Jalotofu, HK and Hellapoliisi. K-Ruoka and Atria refused direct retrieval in testing. Use pasted ingredients or a locally saved page there. Other registered URL patterns are candidates only. No ranking of publisher traffic is assumed.
+
+## Verification and releases
+
+Run `node --test tools/browser.test.mjs` and `node tools/smoke.mjs` with Chrome and Playwright installed. The browser workflow builds the static site and exercises the mobile and desktop layouts on Windows. The existing Windows workflow also exports a synthetic browser backup, restores it in Flutter, verifies the S-kaupat payload and reads the native backup back in JavaScript. No household data is needed.
+
+Only reviewed static assets go on the separate gh-pages branch with .nojekyll. The private catalogue, source archives, browser profiles, photographs, exported files and local benchmark inputs must remain outside source control, site assets and CI logs. Test the live build after updating the branch. A managed Android phone still requires an on-device check for file exchange, camera permissions, storage retention, model memory and navigation to S-kaupat.

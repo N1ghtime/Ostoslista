@@ -38,12 +38,45 @@ try {
     await press("Tuo resepti");
 
     await page.getByText("Resepti luettu", { exact: false }).waitFor();
+    const outgoing = page.waitForEvent("download");
+    await press("Vie aineslista tiedostoon");
+    const recipe = await outgoing;
+    await press("Sulje", modal());
+    await press("Luo reseptilinkistä");
+    const incoming = page.waitForEvent("filechooser");
+    await press("Tuo tiedosto");
+    await (
+      await incoming
+    ).setFiles({
+      name: "Test.resepti",
+      mimeType: "application/octet-stream",
+      buffer: await (
+        await import("node:fs/promises")
+      ).readFile(await recipe.path()),
+    });
+    await page.getByText("Resepti luettu", { exact: false }).waitFor();
     await press("Tarkista ainekset");
     await shot("recipe");
     await modal().getByText("Ei osumaa", { exact: false }).first().click();
     await modal().getByPlaceholder("Hae tuotteita").fill("banaani");
     await modal().getByText("Banaani", { exact: true }).first().click();
     await press("Tallenna ja lisää");
+    await page
+      .locator("main .row")
+      .getByText("Testiateria", { exact: true })
+      .click();
+    await modal().getByText("Banaani", { exact: true }).first().click();
+    await modal().getByPlaceholder("Hae tuotteita").fill("kurkku");
+    await modal()
+      .getByText("Kotimaista kurkku", { exact: true })
+      .first()
+      .click();
+    await press("Tallenna listalle");
+    await press("Omat ryhmät");
+    await page.getByText("Testiateria", { exact: true }).first().click();
+    await modal().getByText("Banaani", { exact: true }).first().waitFor();
+    await press("Sulje", modal());
+    await press("Ostoslista");
     await press("Tarkista ostokset");
     const href = await modal()
       .getByText("Avaa S-kaupassa")
