@@ -48,7 +48,7 @@ void _metadata(Data m) {
     _require(_label(m['declarationSource']), 'ilmoituksen lähde');
   }
   if (m.containsKey('net') || m.containsKey('measure')) {
-    _require(_positive(m['net']) && ['g','ml'].contains(m['measure']), 'nettomäärä');
+    _require(_positive(m['net']) && m['net']>=0.001 && ['g','ml'].contains(m['measure']), 'nettomäärä');
   }
   if (m.containsKey('nutrition')) {
     final Data n = m['nutrition'];

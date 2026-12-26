@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'catalogue_ui.dart';
 import 'lists.dart';
+import 'product_ui.dart';
 
 Future<ShoppingGroup?> editGroup(BuildContext context, Lists db,
     {ShoppingGroup? initial, bool copy = false}) =>
@@ -36,6 +37,10 @@ class _GroupEditorState extends State<_GroupEditor> {
     final existing = updated.indexWhere((e) => item.id != null && item.id == e.id);
     final count = item.count + (existing < 0 ? 0 : updated[existing].count);
     setState(() {
+      if (existing >= 0 && updated[existing].used != null) {
+        error = 'Muuta ainesosan määrää suoraan.';
+        return;
+      }
       if (count * batches > 999) {
         error = 'Tuotteen kokonaismäärä voi olla enintään 999.';
         return;
@@ -50,12 +55,26 @@ class _GroupEditorState extends State<_GroupEditor> {
     });
   }
 
-  Future<void> pick([int? index]) async {
-    final old = index == null ? null : parts[index];
+  Future<void> pick(int index) async {
+    final old = parts[index];
     final choice = await chooseProduct(context, widget.db.catalogue,
-      term: old?.name ?? '', current: widget.db.catalogue.resolve(old?.id),
-      count: old?.count ?? 1, allowRemember: false);
-    if (mounted && choice != null) put(Entry.product(choice.product, choice.count), index);
+      term: old.name, current: widget.db.catalogue.resolve(old.id),
+      count: old.count, allowRemember: false);
+    if (mounted && choice != null) {
+      final m = widget.db.catalogue.info(choice.product.id);
+      if (old.used != null && m['measure']==old.measure && m['food']!=false) {
+        final num net = m['net'];
+        final entry = Entry(choice.product.name,(old.used!/net).ceil(),choice.product.id,old.used,old.measure);
+        if (parts.asMap().entries.any((p) => p.key!=index && p.value.id==entry.id) ||
+            entry.count*batches>999) {
+          setState(()=>error='Tarkista ainesosan määrä ja päällekkäiset tuotteet.');
+          return;
+        }
+        setState(()=>parts[index]=entry);
+      } else {
+        put(Entry.product(choice.product, choice.count), index);
+      }
+    }
   }
 
   Future<void> browse() => addProducts(context, widget.db.catalogue, AddSession(() => parts, (next) {
@@ -65,9 +84,44 @@ class _GroupEditorState extends State<_GroupEditor> {
     });
   }, multiplier: batches, category: true, preferred: widget.db.preferred));
 
+  late int servings = widget.initial?.servings ?? 1;
+
+  Future<void> changeUse(int index, Data m) async {
+    final part = parts[index];
+    final num net = m['net'];
+    final unit = m['measure'];
+    var text = part.used?.toString() ?? '';
+    final amount = await showDialog<int>(context:context,builder:(ctx) => StatefulBuilder(
+      builder:(_, update) {
+        final n = int.tryParse(text);
+        return AlertDialog(title: Text('Käytettävä määrä ($unit)'),scrollable:true,
+          content: Column(mainAxisSize:MainAxisSize.min,children:[
+            Text('Yksi pakkaus · $net $unit. Anna yhden ryhmän määrä.'),
+            TextFormField(autofocus:true,keyboardType:TextInputType.number,
+              key:const Key('use-amount'),initialValue:text,maxLength:9,
+              onChanged:(s)=>update(()=>text=s.trim()),
+              decoration:InputDecoration(suffixText:unit)),
+            if (n!=null && n>0) Text('Ostettava ${(n*batches/net).ceil()} kpl ennen yhdistämistä'),
+          ]),
+          actions:[
+            TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Peruuta')),
+            if (part.used!=null)
+              TextButton(onPressed:()=>Navigator.pop(ctx,0),child:const Text('Käytä pakkauksia')),
+            FilledButton(onPressed:n==null || n<1 || n>100000000 || (n/net).ceil()*batches>999 ?
+              null : ()=>Navigator.pop(ctx,n),child:const Text('Tallenna määrä')),
+          ]);
+      }));
+    if (amount==null || !mounted) return;
+    setState(() {
+      parts[index] = amount==0 ? Entry(part.name,part.count,part.id) :
+        Entry(part.name,(amount/net).ceil(),part.id,amount,unit);
+    });
+  }
+
   Widget part(int i) {
     final e = parts[i];
     final product = widget.db.catalogue.resolve(e.id);
+    final m = product==null ? <String,dynamic>{} : widget.db.catalogue.info(product.id);
     return Card(child: Padding(padding: const EdgeInsets.all(8), child: Wrap(
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
@@ -76,14 +130,18 @@ class _GroupEditorState extends State<_GroupEditor> {
             Text(product?.name ?? e.name),
             Text(product?.pack ?? 'Korjaa tuotteen linkitys', style: const TextStyle(fontSize: 12)),
           ]))),
+        if (m['net']!=null && m['food']!=false)
+          TextButton(onPressed:()=>changeUse(i,m),child:Text(e.used==null?'Käytä osa':e.quantity(1))),
+        if (e.used==null) ...[
         IconButton(tooltip: 'Vähennä ryhmän tuotetta', icon: const Icon(Icons.remove),
           onPressed: e.count == 1 ? null : () => put(Entry(e.name, e.count - 1, e.id), i)),
         Text('${e.count} kpl'),
         IconButton(tooltip: 'Lisää ryhmän tuotetta', icon: const Icon(Icons.add),
           onPressed: (e.count + 1) * batches > 999 ? null : () => put(Entry(e.name, e.count + 1, e.id), i)),
+        ],
         IconButton(tooltip: 'Poista ryhmästä', icon: const Icon(Icons.close),
           onPressed: () => setState(() { parts.removeAt(i); error = null; })),
-        if (batches > 1) Text('Yhteensä ${e.count * batches} kpl'),
+        if (batches > 1) Text('Yhteensä ${e.quantity(batches)}'),
       ],
     )));
   }
@@ -103,19 +161,29 @@ class _GroupEditorState extends State<_GroupEditor> {
         TextField(key: const Key('group-name'), controller: name, maxLength: 60,
           onChanged: (_) => setState(() {}),
           decoration: const InputDecoration(labelText: 'Ryhmän nimi')),
+        Wrap(crossAxisAlignment:WrapCrossAlignment.center,children:[
+          const Text('Annoksia / ryhmä'),
+          IconButton(tooltip:'Vähennä annoksia',onPressed:servings<=1?null:()=>setState(()=>servings--),
+            icon:const Icon(Icons.remove)),
+          Text('$servings'),
+          IconButton(tooltip:'Lisää annoksia',onPressed:servings>=999?null:()=>setState(()=>servings++),
+            icon:const Icon(Icons.add)),
+        ]),
         Text('Tuotteet / ryhmä · $batches ×', style: Theme.of(context).textTheme.titleMedium),
         Wrap(spacing: 8, children: [
           FilledButton.tonal(onPressed: browse, child: const Text('Lisää valikoimasta')),
         ]),
-        if (parts.any((e) => widget.db.catalogue.resolve(e.id) == null))
+        if (parts.any((e) => !e.linked(widget.db.catalogue)))
           const Text('Valitse puuttuville tuotteille korvaaja ennen tallennusta.'),
         if (error != null) Text(error!),
         for (var i = 0; i < parts.length; i++) part(i),
+        if (parts.isNotEmpty)
+          MealSummary(ShoppingGroup(icon,'Arvio',parts,batches,servings),widget.db.catalogue),
       ]))),
     bottomNavigationBar: SafeArea(child: Padding(padding: const EdgeInsets.all(12),
       child: FilledButton(onPressed: name.text.trim().isEmpty || parts.isEmpty ||
-          parts.any((e) => widget.db.catalogue.resolve(e.id) == null) ? null :
-        () => Navigator.pop(context, ShoppingGroup(icon, name.text.trim(), parts, batches)),
+          parts.any((e) => !e.linked(widget.db.catalogue)) ? null :
+        () => Navigator.pop(context, ShoppingGroup(icon, name.text.trim(), parts, batches, servings)),
         child: Text(widget.copy ? 'Tallenna listalle' : 'Tallenna ryhmäpohja')))),
   ));
 }
@@ -172,3 +240,30 @@ Future<ShoppingGroup?> groupLibrary(BuildContext context, Lists db) =>
         );
       },
     ));
+
+class MealSummary extends StatelessWidget {
+  const MealSummary(this.group,this.catalogue,{super.key});
+  final ShoppingGroup group;
+  final Catalogue catalogue;
+
+  @override
+  Widget build(BuildContext context) {
+    final stats = Nutrition(group,catalogue);
+    if (stats.foods==0) return const SizedBox.shrink();
+    final servings = group.servings*group.batches;
+    if (stats.values.isEmpty) return const Padding(
+      padding: EdgeInsets.all(8), child: Text('Ravintoarvio puuttuu. Tarkista tuotteiden tiedot.'));
+    return ExpansionTile(
+      title: Text('Ravintoarvio · $servings annosta'),
+      subtitle: const Text('Tunnetut määrät · yhteensä ja annosta kohti'),
+      children: [
+        for (final k in nutrients)
+          ListTile(dense:true,
+            title:Text('${nutritionNames[k]} · ${stats.coverage[k] ?? 0}/${stats.foods}'),
+            subtitle:Text(stats.values[k]==null ? 'Ei tietoa' :
+              "${number(stats.values[k]!)} / ${number(stats.values[k]!/servings)}${k.startsWith('k')?'':' g'}")),
+        const Text('Osittainen arvio, jos kaikille aineksille ei ole vertailukelpoisia tietoja.'),
+      ],
+    );
+  }
+}

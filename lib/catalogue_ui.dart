@@ -52,6 +52,9 @@ class AddSession {
     final old = [...entries()];
     final next = [...old];
     final index = next.indexWhere((e) => e.id == product.id);
+    if (index >= 0 && next[index].used != null) {
+      throw const FormatException('Muuta ainesosan määrää ryhmässä.');
+    }
     final total = quantity(product) + amount;
     if (total * multiplier > 999) throw const FormatException('Enintään 999 kappaletta.');
     if (index < 0) {

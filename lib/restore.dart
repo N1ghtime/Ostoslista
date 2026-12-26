@@ -25,19 +25,24 @@ String _product(dynamic value) {
   return value;
 }
 
-void _entries(dynamic rows) {
+void _entries(dynamic rows,{bool recipe=false}) {
   _check(rows is List && rows.length <= 100000);
   for (final row in rows) {
     _text(row['name']);
     _check(_id(row['count']) <= 999);
     if (row['id'] != null) _product(row['id']);
+    if (row['used'] != null || row['measure'] != null) {
+      _check(recipe && row['id'] != null && _id(row['used']) <= 100000000 &&
+        ['g','ml'].contains(row['measure']));
+    }
   }
 }
 
 ShoppingGroup _group(dynamic row) {
   _text(row['icon']);
   _text(row['name']);
-  _entries(row['parts']);
+  _entries(row['parts'],recipe:true);
+  if(row['servings']!=null) _check(_id(row['servings'])<=999);
   return ShoppingGroup.fromJson(row);
 }
 
@@ -188,6 +193,7 @@ class RestorePlan {
     db.execute('BEGIN IMMEDIATE');
     try {
       if (replace) {
+        db.execute("DELETE FROM settings WHERE key='store'");
         db.execute('DELETE FROM preferences');
         db.execute('DELETE FROM spellings');
         db.execute('DELETE FROM group_templates');

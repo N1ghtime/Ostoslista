@@ -11,11 +11,20 @@ class Entry {
  final String name;
  final int count;
  final String? id;
- const Entry(this.name,this.count,[this.id]);
+ final int? used;
+ final String? measure;
+ const Entry(this.name,this.count,[this.id,this.used,this.measure]);
+ bool linked(Catalogue catalogue) {
+   if (catalogue.resolve(id)==null) return false;
+   if (used==null) return true;
+   final m = catalogue.info(id!);
+   return m['net']!=null && m['measure']==measure && m['food']!=false;
+ }
+ String quantity(int batches) => used==null ? '${count*batches} kpl' : '${used!*batches} $measure';
  factory Entry.product(Product p,[int count=1])=>Entry(p.name,count,p.id);
  Product? get product=>products.where((p)=>p.id==id).firstOrNull;
- Map<String,dynamic> toJson()=>{'name':name,'count':count,'id':id};
- factory Entry.fromJson(Map<String,dynamic> m)=>Entry(m['name'],m['count'],m['id']);
+ Map<String,dynamic> toJson()=>{'name':name,'count':count,'id':id,'used':?used,'measure':?measure};
+ factory Entry.fromJson(Map<String,dynamic> m)=>Entry(m['name'],m['count'],m['id'],m['used'],m['measure']);
 }
 
 Uri shoppingLink(Iterable<Entry> items, [Catalogue? catalogue]){
@@ -38,33 +47,58 @@ class ShoppingGroup {
   final String name;
   final List<Entry> parts;
   final int batches;
+  final int servings;
 
-  ShoppingGroup(this.icon, this.name, Iterable<Entry> entries, [this.batches = 1])
+  ShoppingGroup(this.icon, this.name, Iterable<Entry> entries, [this.batches = 1, this.servings = 1])
       : parts = List.unmodifiable(entries) {
-    if (name.trim().isEmpty || parts.isEmpty || batches < 1 || batches > 999 ||
+    if (servings<1 || servings>999 || name.trim().isEmpty || parts.isEmpty || batches < 1 || batches > 999 ||
         parts.any((e) => e.count < 1 || e.count * batches > 999)) {
       throw ArgumentError('Invalid group');
     }
   }
 
-  bool linked(Catalogue catalogue) => parts.every((e) => catalogue.resolve(e.id) != null);
-  ShoppingGroup multiply(int n) => ShoppingGroup(icon, name, parts, n);
+  bool linked(Catalogue catalogue) => parts.every((e) => e.linked(catalogue));
+  ShoppingGroup multiply(int n) => ShoppingGroup(icon, name, parts, n, servings);
   List<Entry> get totals => [
     for (final e in parts) Entry(e.name, e.count * batches, e.id),
   ];
   Map<String, dynamic> toJson() => {
-    'icon': icon, 'name': name, 'parts': parts, 'batches': batches,
+    'icon': icon, 'name': name, 'parts': parts, 'batches': batches, 'servings':servings,
   };
   factory ShoppingGroup.fromJson(Map<String, dynamic> data) => ShoppingGroup(
       data['icon'], data['name'],
-      (data['parts'] as List).map((e) => Entry.fromJson(e)), data['batches']);
+      (data['parts'] as List).map((e) => Entry.fromJson(e)), data['batches'],data['servings'] ?? 1);
 }
 
-// Merge only for checkout. Each list section remains independently editable.
-List<Entry> checkoutItems(List<Entry> items, List<ShoppingGroup> groups) {
+class Nutrition {
+  final values = <String,double>{};
+  final coverage = <String,int>{};
+  int foods = 0;
+  Nutrition(ShoppingGroup group,Catalogue catalogue) {
+    for(final e in group.parts) {
+      final m = e.id == null ? <String,dynamic>{} : catalogue.info(e.id!);
+      if (m['food']==false) continue;
+      foods++;
+      final Data? n = m['nutrition'];
+      if (n==null || n['state']!='asSold' || n['basis']!=m['measure'] ||
+          m['net']==null || !e.linked(catalogue)) continue;
+      final num amount = e.used ?? (m['net'] * e.count);
+      for (final k in nutrients) {
+        final num? value = n[k];
+        if (value==null) continue;
+        values[k] = (values[k] ?? 0) + amount*group.batches*value/100;
+        coverage[k] = (coverage[k] ?? 0)+1;
+      }
+    }
+  }
+}
+
+// Pool recipe amounts before rounding. Explicit pack counts stay additive.
+List<Entry> checkoutItems(List<Entry> items, List<ShoppingGroup> groups,[Catalogue? catalogue]) {
   final result = <Entry>[];
   final indices = <String,int>{};
-  for (final entry in [...items, for (final group in groups) ...group.totals]) {
+  final amounts = <String,int>{};
+  void add(Entry entry) {
     final key = entry.id;
     final index = indices[key];
     if (key == null || index == null) {
@@ -74,6 +108,24 @@ List<Entry> checkoutItems(List<Entry> items, List<ShoppingGroup> groups) {
       final old = result[index];
       result[index] = Entry(old.name, old.count + entry.count, key);
     }
+  }
+  for(final e in items) {
+    add(e);
+  }
+  for(final group in groups) {
+    for (final e in group.parts) {
+      if (e.used == null) {
+        add(Entry(e.name,e.count * group.batches,e.id));
+      } else if (catalogue == null || !e.linked(catalogue)) {
+        add(Entry(e.name,e.count * group.batches));
+      } else {
+        amounts[e.id!] = (amounts[e.id!] ?? 0)+e.used!*group.batches;
+      }
+    }
+  }
+  for(final pair in amounts.entries) {
+    final num net = catalogue!.info(pair.key)['net'];
+    add(Entry.product(catalogue.resolve(pair.key)!, (pair.value/net).ceil()));
   }
   return result;
 }

@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ostoslista/lists.dart';
+import 'package:ostoslista/backup.dart';
+import 'package:ostoslista/restore.dart';
 import 'package:ostoslista/product_ui.dart';
 
 const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
@@ -22,6 +24,51 @@ String snapshot(List<Data> items,{String? base,String id='first'}) {
 }
 
 void main() {
+  test('recipe pooling, missing values, serving totals and local backup', () async {
+    final folder = Directory.systemTemp.createTempSync('meal');
+    addTearDown(()=>folder.deleteSync(recursive:true));
+    final db = Lists(':memory:');
+    final other = Lists(':memory:');
+    addTearDown(db.close);
+    addTearDown(other.close);
+    final cat = db.catalogue;
+    await cat.importFile(await File('${folder.path}/in').writeAsString(snapshot([
+      product,
+      {...product,'sokId':'90002','details':{'food':false}},
+      {...product,'sokId':'90003','details':{'net':250,'measure':'ml',
+        'nutrition':{'basis':'g','state':'asSold','protein':99}}},
+    ])));
+    final meal = ShoppingGroup('🍝','Test', const [
+      Entry('Food',1,'90001',250,'g'), Entry('Paper',1,'90002'),Entry('Drink',1,'90003')
+    ],1,2);
+    final two = meal.multiply(2);
+    final n = Nutrition(two,cat);
+    expect(n.values['protein'],60);
+    expect(n.values['protein']!/(two.servings*two.batches),15);
+    expect(n.coverage['protein'],1);
+    expect(n.foods,2);
+    expect(n.values['salt'],0);
+    expect(n.values['fat'],isNull);
+    int buy(List<Entry> individual,List<ShoppingGroup> groups) =>
+        checkoutItems(individual,groups,cat).singleWhere((e)=>e.id=='90001').count;
+    expect(buy([],[two]),1);
+    expect(buy([],[meal,meal]),1);
+    expect(buy([const Entry('Food',1,'90001')],[meal,two]),3);
+    db.saveTemplate(meal);
+    db.saveGroups(db.current,[two]);
+    cat.selectStore('Demo');
+    final file = File('${folder.path}/backup');
+    await exportBackup(db,file,const BackupOptions(history:true));
+    final plan = await RestorePlan.read(file);
+    addTearDown(plan.dispose);
+    await plan.apply(other,replace:false,recovery:folder);
+    expect(other.templates.values.single.servings,2);
+    expect(other.templates.values.single.parts.first.used,250);
+    expect(other.getSetting('store'),'Demo');
+    expect(db.templates.values.single.batches,1);
+    expect(db.groups(db.current).single.batches,2);
+  });
+
   test('filters intersect with preferences and store-specific valid promotions', () async {
     final folder = Directory.systemTemp.createTempSync('filters');
     addTearDown(() => folder.deleteSync(recursive:true));

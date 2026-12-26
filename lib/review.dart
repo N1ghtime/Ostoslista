@@ -193,7 +193,7 @@ class _ReviewState extends State<Review> {
           Text('${group.icon}  ${group.name} × $multiplier',
             style: const TextStyle(fontWeight: FontWeight.bold)),
           if (row.valid)
-            for (final part in group.multiply(multiplier).totals)
+            for (final part in checkoutItems([], [group.multiply(multiplier)], widget.catalogue))
               Text('${part.count} × ${widget.catalogue.resolve(part.id)?.name ?? part.name}'
                   '${widget.catalogue.resolve(part.id) == null ? " · Korjaa ryhmäpohja" : ""}'),
           if (!row.valid) const Text('Tarkista kerroin. Tuotemäärän on oltava 1–999.'),

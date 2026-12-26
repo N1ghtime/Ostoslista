@@ -292,7 +292,7 @@ class _EditorState extends State<Editor> {
       }
     }
     final copies = [...groups, ...result.groups];
-    if (checkoutItems(updated, copies).any((e) => e.count > 999)) {
+    if (checkoutItems(updated, copies, db.catalogue).any((e) => e.count > 999)) {
       message('Yhdistetty määrä ylittää 999 kappaletta. Mitään ei lisätty.');
       return;
     }
@@ -340,7 +340,7 @@ class _EditorState extends State<Editor> {
   }
 
   Future<void> review() async {
-    final combined = checkoutItems(items, groups);
+    final combined = checkoutItems(items, groups, db.catalogue);
     if (combined.any((e) => e.count > 999)) {
       message('Yhdistetty tuotemäärä ylittää 999 kappaletta. Pienennä määriä.');
       return;
@@ -518,10 +518,11 @@ class _EditorState extends State<Editor> {
           onPressed: () => saveGroups([...groups]..removeAt(i))),
       ]),
       children: [
-        for (final entry in group.totals)
+        MealSummary(group, db.catalogue),
+        for (final entry in group.parts)
           ListTile(dense: true, title: Text(db.catalogue.resolve(entry.id)?.name ?? entry.name),
-            subtitle: Text(db.catalogue.resolve(entry.id)?.pack ?? 'Korjaa tuotteen linkitys'),
-            trailing: Text('${entry.count} kpl')),
+            subtitle: Text(entry.linked(db.catalogue) ? db.catalogue.resolve(entry.id)!.pack : 'Korjaa tuotteen linkitys'),
+            trailing: Text(entry.quantity(group.batches))),
       ],
     ));
   }
@@ -534,7 +535,7 @@ class _EditorState extends State<Editor> {
     const SizedBox(height: 8),
     OutlinedButton.icon(onPressed: openGroups, icon: const Icon(Icons.restaurant_menu),
       label: const Text('Omat ryhmät')),
-    section('Tuotteet (${checkoutItems(items, groups).length})'),
+    section('Tuotteet (${checkoutItems(items, groups, db.catalogue).length})'),
     for (var i = 0; i < groups.length; i++) groupCard(i),
     for (var i = 0; i < items.length; i++) line(i),
     if (items.isEmpty && groups.isEmpty) const Padding(
