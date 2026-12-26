@@ -6,7 +6,9 @@ const aliases = Object.fromEntries(
     makaroni:
       "makaronia makaroneja makarooneja makaroonia makarooni sarvimakaronia täysjyvämakaronia",
     jauheliha: "jauhelihaa naudanjauhelihaa naudanjauheliha paistijauhelihaa",
-    maito: "maitoa maitojuomaa",
+    maito: "maitoa maitojuomaa maitojuoma",
+    juustokerma: "juustokermaa",
+    cheddar: "cheddaria",
     kevytmaito: "kevytmaitoa",
     kananmuna: "munaa munia munat kananmunia kananmunaa kananmuna kananmunat",
     sipuli: "sipulia sipulit",
@@ -81,16 +83,51 @@ export function net(p) {
   return null;
 }
 export function indexProducts(products) {
-  return products
-    .filter(available)
-    .map((p) => ({
-      p,
-      title: lower(p.name),
-      words: tokenize(p.name + " " + (p.brand || "") + " " + p.pack),
-      text: lower(
-        [p.name, p.brand, p.category, p.pack, p.ean, p.sokId].join(" "),
-      ),
-    }));
+  return products.filter(available).map((p) => ({
+    p,
+    title: lower(p.name),
+    words: tokenize(p.name + " " + (p.brand || "") + " " + p.pack),
+    text: lower(
+      [p.name, p.brand, p.category, p.pack, p.ean, p.sokId].join(" "),
+    ),
+  }));
+}
+// Do not match by a brand, fat percentage, or the prefix of a different food.
+const families = {
+  maito: /^(?:(?:täys|kevyt|rasvaton|uht)?maito|maitojuoma)$/,
+  kevytmaito: /^kevytmaito$/,
+  sipuli: /^(?:puna|kelta|salotti)?sipuli$/,
+  valkosipuli: /^valkosipuli$/,
+  kananmuna: /^(?:luomu)?kananmun(a|at|ia)$/,
+  tomaatti: /^(?:kirsikka|luumu|terttu)?tomaatti$/,
+  juusto: /juusto$/,
+  jauheliha: /jauheliha$/,
+  juustokerma: /juustokerma$/,
+  juustoraaste: /raaste$/,
+  makaroni: /makaroni$/,
+  paprika: /paprika$/,
+  voi: /^(?:meijeri)?voi$/,
+  kana: /^(?:broileri|kana|kanan|broilerin)$/,
+  suola: /^(?:meri|ruoka|hieno)?suola$/,
+};
+function constraints(q, terms) {
+  const rules = terms
+    .filter((t) => Object.hasOwn(families, t))
+    .map((t) => families[t]);
+  const fat = q.match(/(\d+(?:[.,]\d+)?)\s*%/)?.[1]?.replace(",", ".");
+  return (words, text) => {
+    if (rules.length && !rules.every((rule) => words.some((w) => rule.test(w))))
+      return false;
+    if (
+      fat &&
+      text.match(/(\d+(?:[.,]\d+)?)\s*%/)?.[1]?.replace(",", ".") !== fat
+    )
+      return false;
+    if (/kasvipohj|vegaan/.test(q) && !/vegaan|kasvipohj/.test(text))
+      return false;
+    if (terms.includes("cheddar") && !text.includes("cheddar")) return false;
+    return true;
+  };
 }
 const keyTerm = (s) =>
   lower(s)
@@ -103,7 +140,8 @@ export function rank(
 ) {
   const q = lower(query),
     terms = [...new Set(recipe ? tokens(q) : q.split(" ").filter(Boolean))];
-  const ranked = [];
+  const ranked = [],
+    compatible = constraints(q, terms);
   for (const { p, title, words, text } of index) {
     const d = p.details || {},
       origin =
@@ -160,7 +198,11 @@ export function rank(
         matched = true;
       }
     }
-    if (score < 0 || (recipe && !matched && !preferred)) continue;
+    if (
+      score < 0 ||
+      (recipe && !preferred && (!matched || !compatible(words, text)))
+    )
+      continue;
     if (terms.length && title.startsWith(terms[0])) score += 6;
     if (recipe) {
       if (
@@ -237,9 +279,15 @@ export function purchase(r, g, p) {
   if (usage.unit === "kpl" && !Number.isInteger(usage.amount) && !r.round)
     return null;
   if (usage.unit === "kpl" && r.round) usage.amount = Math.ceil(usage.amount);
-  if (usage.unit === "kpl" && r.unit !== "kpl")
+  if (
+    usage.unit === "kpl" &&
+    /^(pkt|pss?|prk|rs|pussia?|pakettia?|rasiaa?|tölkkiä?|purkkia?|tlk)$/.test(
+      r.unit,
+    )
+  )
     return { count: Math.ceil(usage.amount) };
-  if (!n || n.unit !== usage.unit) return null;
+  if (!n || n.unit !== usage.unit || (usage.unit === "kpl" && r.unit !== "kpl"))
+    return null;
   return { usage, count: Math.ceil(usage.amount / n.amount - 1e-10) };
 }
 export function totals(list, map) {

@@ -11,7 +11,10 @@ if (process.argv.includes("--verify")) {
     new Blob([await fs.readFile("build/native.ostoslista")]),
   );
   assert.equal(result.templates[0].parts[0].raw, "2 dl test");
-  assert.equal(result.lists[0].items[0].id, p.sokId);
+  assert.deepEqual(
+    result.lists.flatMap((l) => l.items.map((r) => r.id)),
+    [p.sokId],
+  );
   console.log("Native backup returned with recipe metadata");
 } else {
   await fs.mkdir("build", { recursive: true });

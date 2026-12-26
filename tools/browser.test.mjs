@@ -78,6 +78,25 @@ test("Recipe object, graph and entities across registered hosts", () => {
   ])
     assert.throws(() => recipeURL(u));
 });
+test("Brands, prefixes and fat levels cannot substitute unrelated items", () => {
+  const i = indexProducts(
+    [
+      "Coop valkosipuli",
+      "Kotimaista punasipuli",
+      "Arla laktoositon jogurtti",
+      "Valio maitorahka",
+      "Jauheliha 17 %",
+      "Jauheliha 10 %",
+      "Xtra mozzarella juusto",
+    ].map((name, k) => ({ name, sokId: String(k + 1), pack: "400 g" })),
+  );
+  const match = (q) => rank(i, q, { recipe: true }).map((p) => p.sokId);
+  assert.deepEqual(match("sipulia"), ["2"]);
+  assert.deepEqual(match("laktoositonta maitoa"), []);
+  assert.deepEqual(match("Valio Eila maitojuomaa 3%"), []);
+  assert.deepEqual(match("naudanjauhelihaa, rasvaa 10 %"), ["6"]);
+  assert.deepEqual(match("kasvipohjaista juustoa"), []);
+});
 test("Five layouts, synthetic sections and split quantities", () => {
   for (const [i, n] of [9, 9, 12, 11, 7].entries()) {
     const items = Array.from(

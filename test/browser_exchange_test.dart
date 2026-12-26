@@ -15,7 +15,10 @@ void main() {
     await plan.apply(local, replace: false, recovery: Directory('build'));
     final template = local.templates.values.single;
     expect(template.multiply(2).recipeSnapshot, contains('2 dl test'));
-    final entry = local.read(local.all.first['id']).items.single;
+    // Merge keeps the empty local list and preserves the imported timestamp.
+    final entry = local.all
+        .expand((row) => local.read(row['id']).items)
+        .single;
     expect(entry.id, products.first.id);
     expect(entry.count, 2);
     String payload(Uri url) => utf8.decode(
@@ -23,7 +26,9 @@ void main() {
     );
     final browser = Uri.parse(await File('build/cart.txt').readAsString());
     expect(payload(browser), payload(shoppingLink([entry])));
-    await exportBackup(local, File('build/native.ostoslista'),
+    final output = File('build/native.ostoslista');
+    if (await output.exists()) await output.delete();
+    await exportBackup(local, output,
         const BackupOptions(history: true));
   }, skip: !File('build/browser.ostoslista').existsSync());
 }
