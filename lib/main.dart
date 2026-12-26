@@ -93,21 +93,6 @@ class _EditorState extends State<Editor> {
     }
   }
 
-  void add(Entry row, [String? rememberTerm]) {
-    final choices = rememberTerm == null ? <String, String>{} : {rememberTerm: row.id!};
-    final index = items.indexWhere((e) => row.id != null && e.id == row.id);
-    if (index < 0) {
-      save([...items, row], null, choices);
-    } else {
-      if (items[index].count + row.count > 999) {
-        message('Yhteismäärä ylittää 999 kappaletta.');
-        return;
-      }
-      final old = items[index];
-      save([...items]..[index] = Entry(old.name, old.count + row.count, old.id), null, choices);
-    }
-  }
-
   void quantity(int index, int n) {
     final old = items[index];
     if (n < 1 || n > 999) return;
@@ -417,10 +402,10 @@ class _EditorState extends State<Editor> {
     }
   }
 
-  Future<void> browse() async {
-    final choice = await chooseProduct(context, db.catalogue);
-    if (choice != null && mounted) add(Entry.product(choice.product, choice.count), choice.rememberTerm);
-  }
+  Future<void> browse() => addProducts(context, db.catalogue, AddSession(() => items, (next) {
+    db.save(id, title, next);
+    setState(() => items = next);
+  }, preferred: db.preferred));
 
   Future<void> replaceProduct(int i) async {
     final target = id;

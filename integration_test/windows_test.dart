@@ -86,7 +86,8 @@ void main() {
     await tester.pumpAndSettle();
     await tap(find.byKey(const Key('product-110854467')));
     await tap(find.byTooltip('Kasvata määrää'));
-    await tap(find.text('Vahvista valinta'));
+    await tap(find.byKey(const Key('confirm-product')));
+    await tap(find.text('Valmis'));
     await tap(find.text('Tallenna ryhmäpohja'));
     expect(db.templates.values.single.icon, '⭐');
     await tap(find.text('Lisää listalle'));
@@ -130,7 +131,9 @@ void main() {
     await tester.tap(find.byTooltip('Kasvata määrää'));
     await tester.pumpAndSettle();
     expect(db.read(db.current).items, isEmpty);
-    await tester.tap(find.text('Vahvista valinta'));
+    await tester.tap(find.byKey(const Key('confirm-product')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Valmis'));
     await tester.pumpAndSettle();
     expect(db.read(db.current).items.single.id, '900000002');
     expect(db.read(db.current).items.single.count, 2);
@@ -176,6 +179,8 @@ void main() {
     await tester.tap(find.byKey(const Key('product-100000646')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('confirm-product')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Valmis'));
     await tester.pumpAndSettle();
     expect(db.read(db.current).items.single.count, 3);
     await tester.tap(find.byTooltip('Asetukset'));
@@ -271,14 +276,15 @@ void main() {
     await tap(find.byTooltip('Uusi ostoslista'));
     await tester.enterText(find.byType(EditableText).last, 'Lauantai');
     await tap(find.text('Tallenna'));
+    await tap(find.byKey(const Key('browse')));
     for (final p in products) {
-      await tap(find.byKey(const Key('browse')));
       await tester.enterText(find.byKey(const Key('catalogue-search')), p.id);
       await tester.pump(const Duration(milliseconds: 350));
       await tester.pumpAndSettle();
       await tap(find.byKey(ValueKey('product-${p.id}')));
       await tap(find.byKey(const Key('confirm-product')));
     }
+    await tap(find.text('Valmis'));
     await tap(find.byTooltip('Lisää yksi').first);
     await tap(find.byTooltip('Poista tuote').last);
     await tap(find.byTooltip('Aiemmat ostoslistat'));

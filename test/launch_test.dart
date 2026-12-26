@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ostoslista/lists.dart';
 import 'package:ostoslista/main.dart';
@@ -59,5 +60,40 @@ void main() {
     expect(find.text('Eivät siirry linkillä'), findsOneWidget);
     expect(find.text('1 × Fairy'), findsOneWidget);
     expect(find.textContaining('Banaanit siirtyvät'), findsOneWidget);
+  });
+
+  testWidgets('pending swipe, cancel, keyboard, merge and undo', (tester) async {
+    final db = Lists(':memory:');
+    addTearDown(db.close);
+    await tester.pumpWidget(MainApp(lists: db));
+    await tester.tap(find.byKey(const Key('browse')));
+    await tester.pumpAndSettle();
+    final field = find.byKey(const Key('catalogue-search'));
+    await tester.enterText(field, 'Banaani');
+    await tester.pump(const Duration(milliseconds: 220));
+    final banana = find.byKey(const Key('product-110854467'));
+    Future<void> select() async {
+      await tester.tap(banana);
+      await tester.pumpAndSettle();
+    }
+    await select();
+    await tester.drag(banana, const Offset(-150,0));
+    await tester.pumpAndSettle();
+    expect(db.read(db.current).items, isEmpty);
+    await select();
+    await tester.drag(banana, const Offset(150,0));
+    await tester.pumpAndSettle();
+    expect(db.read(db.current).items.single.count, 1);
+    await select();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(db.read(db.current).items.single.count, 2);
+    await tester.tap(find.text('Kumoa'));
+    await tester.pumpAndSettle();
+    await select();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(field, findsOneWidget);
+    expect(db.read(db.current).items.single.count, 1);
   });
 }

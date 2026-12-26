@@ -58,20 +58,12 @@ class _GroupEditorState extends State<_GroupEditor> {
     if (mounted && choice != null) put(Entry.product(choice.product, choice.count), index);
   }
 
-  Future<void> manual() async {
-    var text = '';
-    final term = await showDialog<String>(context: context, builder: (ctx) => AlertDialog(
-      title: const Text('Oma tuote'),
-      content: TextField(autofocus: true, maxLength: 80, onChanged: (v) => text = v.trim()),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Peruuta')),
-        FilledButton(onPressed: () => Navigator.pop(ctx, text), child: const Text('Lisää')),
-      ],
-    ));
-    if (mounted && term != null && term.isNotEmpty) {
-      put(Entry(term, 1, widget.db.preferred(term)?.id));
-    }
-  }
+  Future<void> browse() => addProducts(context, widget.db.catalogue, AddSession(() => parts, (next) {
+    setState(() {
+      parts..clear()..addAll(next);
+      error = null;
+    });
+  }, multiplier: batches, category: true, preferred: widget.db.preferred));
 
   Widget part(int i) {
     final e = parts[i];
@@ -113,8 +105,7 @@ class _GroupEditorState extends State<_GroupEditor> {
           decoration: const InputDecoration(labelText: 'Ryhmän nimi')),
         Text('Tuotteet / ryhmä · $batches ×', style: Theme.of(context).textTheme.titleMedium),
         Wrap(spacing: 8, children: [
-          FilledButton.tonal(onPressed: () => pick(), child: const Text('Lisää valikoimasta')),
-          TextButton(onPressed: manual, child: const Text('Lisää oma tuote')),
+          FilledButton.tonal(onPressed: browse, child: const Text('Lisää valikoimasta')),
         ]),
         if (error != null) Text(error!),
         for (var i = 0; i < parts.length; i++) part(i),

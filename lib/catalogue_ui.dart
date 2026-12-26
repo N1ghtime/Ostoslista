@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
 import 'package:material_ui/material_ui.dart';
-import 'catalogue.dart';
+import 'lists.dart';
 
 typedef Choice = ({Product product, int count, String? rememberTerm});
 
@@ -31,8 +31,52 @@ Future<Choice?> chooseProduct(BuildContext context, Catalogue catalogue,
     showDialog<Choice>(context: context, builder: (_) =>
       _Picker(catalogue, term, current, count, preferred, editing, allowRemember));
 
+
+// Apply one change at a time so Back never discards confirmed additions.
+class AddSession {
+  AddSession(this.entries, this.save, {this.multiplier = 1, this.category = false, this.preferred});
+  final List<Entry> Function() entries;
+  final void Function(List<Entry>) save;
+  final int multiplier;
+  final bool category;
+  final Product? Function(String)? preferred;
+  List<Entry>? before;
+  String? latest;
+
+  int quantity(Product p) => entries().where((e) => e.id == p.id)
+      .fold(0, (total, e) => total + e.count);
+
+  void add(Product product, int amount) {
+    final old = [...entries()];
+    final next = [...old];
+    final index = next.indexWhere((e) => e.id == product.id);
+    final total = quantity(product) + amount;
+    if (total * multiplier > 999) throw const FormatException('Enintään 999 kappaletta.');
+    if (index < 0) {
+      next.add(Entry.product(product, amount));
+    } else {
+      next[index] = Entry(next[index].name, total, product.id);
+    }
+    save(next);
+    before = old;
+    latest = '+$amount · ${product.name}';
+  }
+
+  void undo() {
+    if (before == null) return;
+    save(before!);
+    before = null;
+    latest = null;
+  }
+}
+
+Future<void> addProducts(BuildContext context, Catalogue catalogue, AddSession session) =>
+    showDialog<void>(context: context, barrierDismissible: false, builder: (_) =>
+      _Picker(catalogue, '', null, 1, null, false, false, session));
+
 class _Picker extends StatefulWidget {
-  const _Picker(this.catalogue, this.term, this.current, this.count, this.preferred, this.editing, this.allowRemember);
+  const _Picker(this.catalogue, this.term, this.current, this.count, this.preferred, this.editing, this.allowRemember, [this.session]);
+  final AddSession? session;
   final bool allowRemember;
   final Product? preferred;
   final bool editing;
@@ -65,50 +109,190 @@ class _PickerState extends State<_Picker> {
   void load(int start) {
     timer?.cancel();
     offset = start;
-    final pin = query.text.trim() == widget.term.trim() ? widget.preferred?.id : null;
-    rows = widget.catalogue.search(query.text, start, size + 1, preferredId: pin);
+    pin = session?.preferred?.call(query.text) ??
+        (query.text.trim() == widget.term.trim() ? widget.preferred : null);
+    rows = widget.catalogue.search(query.text, start, size + 1, preferredId: pin?.id);
   }
 
   void refresh([String? value]) {
     timer?.cancel();
+    if (session != null) setState(reset);
     timer = Timer(const Duration(milliseconds: 180), () => setState(() => load(0)));
   }
 
   @override
   void dispose() {
     timer?.cancel();
+    focus.dispose();
     query.dispose();
     super.dispose();
   }
 
+
+  AddSession? get session => widget.session;
+  final focus = FocusNode();
+  double distance = 0;
+  String? error;
+  Product? pin;
+
+  void reset() {
+    selected = null;
+    count = 1;
+    error = null;
+    remember = false;
+  }
+
+  void act({bool undo = false, bool cancel = false}) {
+    try {
+      if (undo) {
+        session!.undo();
+      } else if (!cancel) {
+        if (selected == null) return;
+        session!.add(selected!, count);
+      }
+      setState(reset);
+      focus.requestFocus();
+    } catch (e) {
+      setState(() => error = e is FormatException ? e.message : 'Tallennus epäonnistui.');
+    }
+  }
+
+  void leave() {
+    if (selected != null) {
+      act(cancel: true);
+    } else {
+      Navigator.pop(context);
+    }
+  }
+
+  Widget controls() => GestureDetector(
+    key: const Key('pending'), behavior: HitTestBehavior.opaque,
+    onHorizontalDragStart: (_) => distance = 0,
+    onHorizontalDragUpdate: (event) => distance += event.delta.dx,
+    onHorizontalDragEnd: (_) {
+      if (distance.abs() >= 55 && selected != null) act(cancel: distance < 0);
+    },
+    child: Padding(padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Wrap(alignment: WrapAlignment.spaceEvenly, crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          IconButton.filled(tooltip: 'Peruuta', style: IconButton.styleFrom(backgroundColor: const Color(0xffad3535)),
+            onPressed: () => act(cancel: true), icon: const Icon(Icons.close)),
+          IconButton(tooltip: 'Vähennä määrää', icon: const Icon(Icons.remove),
+            onPressed: count <= 1 ? null : () => setState(() => count--)),
+          Text('$count', style: const TextStyle(fontWeight: FontWeight.bold)),
+          IconButton(tooltip: 'Kasvata määrää', icon: const Icon(Icons.add),
+            onPressed: count >= 999 ? null : () => setState(() => count++)),
+          FilledButton(key: const Key('confirm-product'),
+            style: FilledButton.styleFrom(backgroundColor: const Color(0xff147442),
+                padding: const EdgeInsets.symmetric(horizontal: 12)),
+            onPressed: () => act(), child: const Text('Lisää')),
+        ])));
+
+  Widget continuous() {
+    final active = selected != null;
+    return PopScope(
+      canPop: !active,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped && selected != null) act(cancel: true);
+      },
+      child: CallbackShortcuts(bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): leave,
+        const SingleActivator(LogicalKeyboardKey.enter): () {
+          if (selected != null) act();
+        },
+      }, child: Dialog.fullscreen(child: Scaffold(
+        body: SafeArea(child: Center(child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 720),
+          child: LayoutBuilder(builder: (_, bounds) => SingleChildScrollView(
+            child: SizedBox(height: bounds.maxHeight.clamp(290.0, double.infinity).toDouble(),
+              child: Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: Column(children: [
+                Row(children: [
+                  Expanded(child: searchField()),
+                  TextButton(key: const Key('close-picker'), onPressed: leave,
+                    child: Text(active ? 'Peruuta' : 'Valmis')),
+                ]),
+                if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                Expanded(child: results()),
+                if (offset > 0 || rows.length > size) pages(),
+                if (active) ...[
+                  Text(selected!.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  controls(),
+                ] else Row(children: [
+                  Expanded(child: Text(session!.latest ?? (session!.category ? 'Lisää ryhmään' : 'Lisää ostoslistalle'),
+                    maxLines: 1, overflow: TextOverflow.ellipsis)),
+                  if (session!.before != null)
+                    TextButton(onPressed: () => act(undo: true), child: const Text('Kumoa')),
+                ]),
+              ]))),
+          )),
+        ))),
+      ))));
+  }
+
+  Widget searchField() => TextField(key: const Key('catalogue-search'), controller: query, focusNode: focus,
+          onEditingComplete: () { if (session != null && selected != null) act(); },
+          autofocus: true, onChanged: refresh,
+          inputFormatters: [LengthLimitingTextInputFormatter(128)],
+          decoration: InputDecoration(
+            labelText: 'Hae tuotteita', prefixIcon: const Icon(Icons.search),
+            suffixIcon: IconButton(tooltip: 'Tyhjennä haku', icon: const Icon(Icons.clear),
+              onPressed: () => setState(() { reset(); query.clear(); load(0); })),
+          ));
+
+  Widget results() => rows.isEmpty
+            ? const Center(child: Text('Ei osumia. Kokeile toista hakusanaa.'))
+            : ListView(key: ValueKey((query.text, offset)), children: [
+                for (final p in rows.take(size))
+                  Padding(padding: const EdgeInsets.only(bottom: 6), child: option(p)),
+              ]);
+
+  Widget pages() => Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            IconButton(tooltip: 'Edellinen', icon: const Icon(Icons.chevron_left),
+              onPressed: offset == 0 ? null : () => setState(()  { reset(); load(offset - size); })),
+            Text('Sivu ${1 + offset ~/ size}'),
+            IconButton(tooltip: 'Seuraava', icon: const Icon(Icons.chevron_right),
+              onPressed: rows.length <= size ? null : () => setState(()  { reset(); load(offset + size); })),
+          ]);
+
   Widget option(Product p) {
     final active = selected?.id == p.id;
-    return Material(
+    final quantity = session?.quantity(p) ?? 0;
+    return GestureDetector(
+      onHorizontalDragStart: active && session != null ? (_) => distance = 0 : null,
+      onHorizontalDragUpdate: active && session != null ? (d) => distance += d.delta.dx : null,
+      onHorizontalDragEnd: active && session != null ? (_) {
+        if (distance.abs() >= 55 && selected?.id == p.id) act(cancel: distance < 0);
+      } : null,
+      child: Material(
       key: ValueKey('product-${p.id}'),
       color: active ? const Color(0xffe6f4ea) : Colors.white,
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
         onTap: () {
-          FocusScope.of(context).unfocus();
-          setState(() => selected = p);
+          if (session == null) FocusScope.of(context).unfocus();
+          setState(() {
+            if (session != null && !active) reset();
+            selected = p;
+          });
         },
         child: Padding(padding: const EdgeInsets.all(10), child: Row(children: [
           ProductImage(widget.catalogue, p),
           const SizedBox(width: 12),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (widget.preferred?.id == p.id) const Text('★ Oma valinta'),
+            if (pin?.id == p.id) const Text('★ Oma valinta'),
             Text(p.name, style: const TextStyle(fontWeight: FontWeight.w600)),
             Text(p.pack),
+            if (quantity > 0) Text('Lisätty $quantity kpl', style: const TextStyle(color: Color(0xff145745))),
           ])),
           Icon(active ? Icons.check_circle : Icons.radio_button_unchecked,
             color: active ? const Color(0xff145745) : Colors.grey),
         ])),
       ),
-    );
+    ));
   }
 
   @override
-  Widget build(BuildContext context) => Dialog(
+  Widget build(BuildContext context) => session != null ? continuous() : Dialog(
     insetPadding: const EdgeInsets.all(12),
     child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 570, maxHeight: 660),
       child: LayoutBuilder(builder: (context, bounds) => SingleChildScrollView(
@@ -119,29 +303,10 @@ class _PickerState extends State<_Picker> {
               style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
           const CloseButton(key: Key('close-picker')),
         ]),
-        TextField(key: const Key('catalogue-search'), controller: query,
-          autofocus: true, onChanged: refresh,
-          inputFormatters: [LengthLimitingTextInputFormatter(128)],
-          decoration: InputDecoration(
-            labelText: 'Hae tuotteita', prefixIcon: const Icon(Icons.search),
-            suffixIcon: IconButton(tooltip: 'Tyhjennä haku', icon: const Icon(Icons.clear),
-              onPressed: () => setState(() { query.clear(); load(0); })),
-          )),
+        searchField(),
         const SizedBox(height: 10),
-        Expanded(child: rows.isEmpty
-            ? const Center(child: Text('Ei osumia. Kokeile toista hakusanaa.'))
-            : ListView(key: ValueKey((query.text, offset)), children: [
-                for (final p in rows.take(size))
-                  Padding(padding: const EdgeInsets.only(bottom: 6), child: option(p)),
-              ])),
-        if (offset > 0 || rows.length > size)
-          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            IconButton(tooltip: 'Edellinen', icon: const Icon(Icons.chevron_left),
-              onPressed: offset == 0 ? null : () => setState(() => load(offset - size))),
-            Text('Sivu ${1 + offset ~/ size}'),
-            IconButton(tooltip: 'Seuraava', icon: const Icon(Icons.chevron_right),
-              onPressed: rows.length <= size ? null : () => setState(() => load(offset + size))),
-          ]),
+        Expanded(child: results()),
+        if (offset > 0 || rows.length > size) pages(),
         const Divider(),
         if (selected != null)
           Text('${selected!.name} · ${selected!.pack}', maxLines: 2, overflow: TextOverflow.ellipsis),
