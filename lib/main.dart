@@ -199,14 +199,15 @@ class _EditorState extends State<Editor> {
                 }
               },
             ),
+            for (final delta in [false, if (db.catalogue.manifest?['mode']=='delta') true])
             ListTile(
-              title: Text(Platform.isAndroid ? 'Jaa tuoteluettelo' : 'Vie tuoteluettelo (JSON)'),
-              subtitle: const Text('Kaikki tuotteet kuvineen. Ei henkilökohtaisia valintoja.'),
+              title: Text(delta ? 'Vie viimeisin päivitys' : Platform.isAndroid ? 'Jaa tuoteluettelo' : 'Vie tuoteluettelo (JSON)'),
+              subtitle: Text(delta ? 'Vaatii saman pohjaversion.' : 'Kaikki tuotteet kuvineen. Ei henkilökohtaisia valintoja.'),
               leading: const Icon(Icons.ios_share),
               onTap: () async {
                 String? result;
                 try {
-                  result = await exportCatalogue(db.catalogue);
+                  result = await exportCatalogue(ctx, db.catalogue, delta: delta);
                 } on FormatException catch (error) {
                   result = error.message;
                 } catch (_) {

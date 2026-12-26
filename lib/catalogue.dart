@@ -1,6 +1,11 @@
 import 'dart:convert';
+import 'dart:io';
+import 'package:crypto/crypto.dart';
 import 'dart:typed_data';
 import 'package:sqlite3/sqlite3.dart';
+
+part 'snapshot.dart';
+part 'countries.dart';
 
 typedef Product = ({String name,String pack,String id});
 const products=<Product>[
@@ -107,13 +112,16 @@ class ImportBatch {
 
 class Catalogue {
   final Database _db;
-  Catalogue(String path) : _db = sqlite3.open(path) {
+  final String path;
+  Catalogue(this.path) : _db = sqlite3.open(path) {
     _db.execute('''CREATE TABLE IF NOT EXISTS products(
       sok_id TEXT PRIMARY KEY, name TEXT NOT NULL, pack TEXT NOT NULL,
       ean TEXT, brand TEXT, category TEXT, image_ref TEXT, unit TEXT NOT NULL,
       active INTEGER NOT NULL, updated TEXT NOT NULL)''');
     _db.execute('CREATE INDEX IF NOT EXISTS by_name ON products(active,name,sok_id)');
     _db.execute('CREATE INDEX IF NOT EXISTS by_ean ON products(ean)');
+    _upgrade();
+    if (manifest != null) return;
     final seed = _db.prepare('''INSERT OR IGNORE INTO products(sok_id,name,pack,ean,unit,active,updated)
       VALUES(?,?,?,?,'KPL',1,CURRENT_TIMESTAMP)''');
     try {
@@ -149,7 +157,7 @@ class Catalogue {
       [limit,offset]).map(_product).toList();
 
   Uint8List? thumbnail(String id) {
-    final row = _db.select('SELECT image_ref FROM products WHERE sok_id=?', [id]).firstOrNull;
+    final row = _db.select('SELECT coalesce(i.data,p.image_ref) AS image_ref FROM products p LEFT JOIN details d ON p.sok_id=d.id LEFT JOIN pictures i ON d.picture=i.hash WHERE p.sok_id=?', [id]).firstOrNull;
     final ref = row?['image_ref'] as String?;
     if (ref == null || !RegExp(r'^data:image/(png|jpeg|webp);base64,').hasMatch(ref)) {
       return null;
@@ -210,11 +218,14 @@ class Catalogue {
   void apply(ImportBatch batch) {
     _db.execute('BEGIN IMMEDIATE');
     try {
+      _db.execute("DELETE FROM meta WHERE key='header'");
       final insert = _db.prepare('''INSERT OR REPLACE INTO products
         (sok_id,name,pack,ean,brand,category,image_ref,unit,active,updated)
         VALUES(?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)''');
       try {
         for (final r in batch._rows) {
+          _db.execute('DELETE FROM prices WHERE id=?',[r['sokId']]);
+          _db.execute('DELETE FROM details WHERE id=?',[r['sokId']]);
           insert.execute([r['sokId'],r['name'],r['pack'],r['ean'],r['brand'],
             r['category'],r['imageRef'],r['unit'] ?? 'KPL',r['active'] == false ? 0 : 1]);
         }

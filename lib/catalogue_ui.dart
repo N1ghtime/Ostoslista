@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
@@ -364,24 +365,34 @@ Future<bool> confirmImport(BuildContext context, Catalogue catalogue, String tex
 const _files = MethodChannel('ostoslista/backups');
 const _jsonFiles = [XTypeGroup(label: 'JSON', extensions: ['json'])];
 
-Future<String?> _readFile() async {
-  final android = Platform.isAndroid;
-  final path = android
-      ? await _files.invokeMethod<String>('pickCatalogue')
-      : (await FileSelectorPlatform.instance.openFile(acceptedTypeGroups: _jsonFiles))?.path;
-  if (path == null) return null;
-  final file = File(path);
+Future<void> _transfer(String database, String file, bool inbound, bool delta) =>
+    Isolate.run(() async {
+      final worker = Catalogue(database);
+      try {
+        if (inbound) {
+          await worker.importFile(File(file));
+        } else {
+          await worker.exportFile(File(file), delta: delta);
+        }
+      } finally {
+        worker.close();
+      }
+    });
+
+Future<T> _busy<T>(BuildContext context, Future<T> Function() work) async {
+  final nav = Navigator.of(context,rootNavigator:true);
+  final route = DialogRoute<void>(context:context, barrierDismissible:false,
+    builder: (_) => const PopScope(canPop:false, child: AlertDialog(
+      title: Text('Käsitellään tuoteluetteloa…'), content: LinearProgressIndicator())));
+  unawaited(nav.push(route));
   try {
-    if (await file.length() > 32 * 1024 * 1024) {
-      throw const FormatException('Tiedosto on yli 32 Mt.');
-    }
-    return await file.readAsString();
+    return await work();
   } finally {
-    if (android) await file.delete();
+    if (route.isActive) nav.removeRoute(route);
   }
 }
 
-Future<String?> exportCatalogue(Catalogue catalogue) async {
+Future<String?> exportCatalogue(BuildContext context, Catalogue catalogue, {bool delta=false}) async {
   final stamp = DateTime.now().millisecondsSinceEpoch;
   final name = 'Tuoteluettelo-$stamp.json';
   final android = Platform.isAndroid;
@@ -395,15 +406,8 @@ Future<String?> exportCatalogue(Catalogue catalogue) async {
     if (target == null) return null;
     path = target.path.toLowerCase().endsWith('.json') ? target.path : '${target.path}.json';
   }
-  final text = catalogue.exportJson();
-  final file = File(path);
-  await file.create(exclusive: true);
-  try {
-    await file.writeAsString(text, flush: true);
-  } catch (_) {
-    await file.delete();
-    rethrow;
-  }
+  if (!context.mounted) return null;
+  await _busy(context, () => _transfer(catalogue.path,path,false,delta));
   if (android) {
     await _files.invokeMethod<void>('share', path);
     return 'Tuoteluettelon jako avattu.';
@@ -413,10 +417,36 @@ Future<String?> exportCatalogue(Catalogue catalogue) async {
 
 Future<bool> pickCatalogue(BuildContext context, Catalogue catalogue) async {
   try {
-    final text = await _readFile();
-    if (text == null) return false;
-    if (!context.mounted) return false;
-    return await confirmImport(context, catalogue, text);
+    final android = Platform.isAndroid;
+    final path = android
+        ? await _files.invokeMethod<String>('pickCatalogue')
+        : (await FileSelectorPlatform.instance.openFile(acceptedTypeGroups: _jsonFiles))?.path;
+    if (path == null) return false;
+    final file = File(path);
+    try {
+      final h = await inspectFile(file);
+      if (h == null) {
+        final text = await file.readAsString();
+        if (!context.mounted) return false;
+        return await confirmImport(context, catalogue, text);
+      }
+      if (!context.mounted) return false;
+      final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+        title: Text(h['mode']=='delta' ? 'Päivitä tuoteluettelo' : 'Korvaa tuoteluettelo'),
+        scrollable: true,
+        content: Text("${h['source']} · ${h['scope']}\n${h['date']}\n${h['count']} tuotetta. "
+          "Tuo vain luotettavia tietoja. Koko luettelon tuonti poistaa puuttuvat tuotteet hausta. "
+          "Listat ja omat valinnat säilyvät."),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx,false), child: const Text('Peruuta')),
+          FilledButton(onPressed: () => Navigator.pop(ctx,true), child: const Text('Tuo tuotteet')),
+        ]));
+      if (ok != true || !context.mounted) return false;
+      await _busy(context, () => _transfer(catalogue.path,path,true,false));
+      return true;
+    } finally {
+      if (android) await file.delete();
+    }
   } catch (error) {
     if (context.mounted) {
       await showDialog<void>(context: context, builder: (ctx) => AlertDialog(

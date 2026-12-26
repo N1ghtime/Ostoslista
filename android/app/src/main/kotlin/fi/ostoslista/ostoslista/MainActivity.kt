@@ -86,7 +86,7 @@ class MainActivity : FlutterActivity() {
             result.success(null)
             return
         }
-        val maxMiB = if (catalogue) 32L else 512L
+        val maxMiB = if (catalogue) 2048L else 512L
         Thread {
             var temp: File? = null
             try {
