@@ -243,6 +243,9 @@ jobs:
           retention-days: 1
 
   upgrade:
+    permissions:
+      contents: read
+      actions: read
     needs: sign
     if: contains(github.event.head_commit.message, '[upgrade]')
     runs-on: ubuntu-24.04
@@ -257,6 +260,15 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: Ostoslista-Beta
+      - name: Fetch and verify the original Beta 178 upgrade fixture
+        if: contains(github.event.head_commit.message, '[beta178]')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/N1ghtime/Ostoslista/actions/artifacts/17603360123/zip > beta178.zip
+          echo 'eacc10f6918c2899ea158d23c61c101ad55610efda89ab7d8d971dbeaf9ab3cb  beta178.zip' | sha256sum -c -
+          unzip -p beta178.zip Ostoslista-Beta.apk > beta178.apk
+          test -s beta178.apk
       - name: Install, populate, update and verify on Android
         run: |
           set -euo pipefail

@@ -2,9 +2,11 @@
 
 Finnish grocery list editor for Windows and Android. Create a list with the plus icon, rename it with the pencil, and switch between lists using the history icon. Changes are saved in SQLite under the app support directory.
 
-Attach a reference photo with **Valitse kuva** or take one on Android with **Ota kuva**. Tap the image to zoom. Review locally recognized items before adding them. Manual entry remains available.
+Tap **Hae tuotteita** to open catalogue search. Tap a result, adjust the quantity, then press green **Lisää** or swipe right. The red cross or a left swipe cancels the pending selection. The result list stays open. Use **Kumoa** for the last addition and **Valmis** to return. Enter confirms and Escape cancels. The same controls add to an unsaved group draft.
 
-Choose a product from the offline catalogue or enter a free-text item. Repeat a product to increase its piece count. Under **Siirry S-kauppaan**, review the items, then copy the link or open it. Only matched products transfer. Free-text items remain visible for manual shopping. Bananas are sold by piece in this example. Check availability and quantities before adding to the basket.
+Use the corner camera to take or choose a photo on Android or select a file on Windows. The same menu opens an existing photo for zooming, recognition, replacement or removal. Match or skip each suggestion. Repair older unmatched entries before checkout. Review quantities under **Siirry S-kauppaan**, then copy the link or open it.
+
+Use **Suodattimet** in search to combine origin, organic status, dietary declarations and current store offers. Filters persist until cleared within a session. Existing list items stay visible. Select the store in settings. Open the information icon for product details. See [private catalogue setup and format](CATALOGUE.md) for v2 imports, coverage, updates and limits.
 
 Data stays on the device until you share a link or open it in S-kaupat. Anyone with a link can see its product selection. The app does not place orders or handle account credentials.
 
@@ -16,7 +18,7 @@ Extract the complete Actions archive together. Choose **Valitse kuva** or
 **Tunnista tuotteet** for an existing photo. Review the original text,
 edit the suggested name and piece count (default 1), and check the rows
 to keep. **Valitse kauppatuote** explicitly links a row to a supported
-pack. Other rows stay as local notes. Closing review discards edits,
+pack. Use **Ohita** for unwanted rows. Closing review discards edits,
 but the attached photo remains in the list. Repeating an import adds
 the selected quantities again.
 
@@ -53,7 +55,7 @@ can cause errors. Only the first 150 detected regions are processed.
 ### Local spelling corrections
 
 Edit a suggested name and tick **Muista kirjoitusasu** before confirming
-the list. Only checked, unlinked edits are learned. Closing the review
+the list. Choose the spelling before linking its product. Closing the review
 discards pending corrections. The SQLite dictionary matches the raw OCR
 text ignoring case, extra spaces, leading bullets and trailing quantities.
 A remembered spelling is marked **Muistettu korjaus** and keeps the new
@@ -74,8 +76,8 @@ to false to retire one. Missing IDs and local preferences stay intact.
 
 
 Open **Asetukset → Tuo tuoteluettelo (JSON)**. Select a trusted UTF-8
-file and check the new and updated counts before confirming. Browse with
-**Selaa tuoteluetteloa** or **Valitse kauppatuote** during photo review.
+file and review the import before confirming. Browse with
+**Hae tuotteita** or **Valitse kauppatuote** during photo review.
 Example using an existing starter item:
 
 ```json
@@ -96,19 +98,19 @@ and active (default true). Strings are trimmed and limited to 512 characters exc
 Use verified SOK IDs. No online verification or image downloads occur.
 Only active KPL records are selectable and transferable.
 
-The limit is 32 MiB and 100,000 rows per file. Unknown fields, malformed
+The v1 limit is 32 MiB and 100,000 rows per file. Unknown fields, malformed
 rows or duplicate IDs reject the batch. Each supplied record replaces all
 fields of its ID in one SQLite transaction. Omitted products remain intact.
 Use active=false to retire a record. Existing lists keep their saved name
 and quantity and use current catalogue details when linked. The separate
 catalogue.db beside ostoslista.sqlite starts with 43 products including the original
-five demonstration products. Use **Selaa tuoteluetteloa** to search the
+five demonstration products. Use **Hae tuotteita** to search the
 full selection. Existing imported rows take precedence, including inactive
 products. The additional 38 entries include retail barcodes and SOK IDs. No full retailer dataset or live pricing is bundled.
 
 ### Product picker
 
-Click a list item's name or image, **Selaa tuoteluetteloa**, or the product
+Click a list item's name or image, **Hae tuotteita**, or the product
 button in photo review. Refine the original term, pick an alternative,
 adjust 1–999 pieces and use **Vahvista valinta**. Closing discards the
 pending selection. Replacing with an existing product adds the quantities.
@@ -125,11 +127,10 @@ and file paths are never fetched. No retailer images or prices are bundled.
 
 Open a list item, choose a product and tick **Muista valinta** before
 confirming. The displayed key is the original list term, even if you
-refine the search. From the standalone catalogue, the current query
-(or product name for an empty query) is the key. Leaving the box off
+refine the search. In catalogue search, saved terms pin the preferred product when it matches the filters. Leaving the box off
 makes a one-time choice without overwriting an existing preference.
 
-New manual entries and photo suggestions match saved terms after
+Search terms and photo suggestions match saved terms after
 case and whitespace normalization. Photo recognition applies spelling
 corrections first. Counts come from the current list or scan. Unchecked
 photo rows stay unchecked. Photo choices are saved only with the final
@@ -145,7 +146,7 @@ the personal SQLite database, separate from the product catalogue.
 ### Reusable shopping groups
 
 Use **Omat ryhmät → Luo ryhmä**. Choose an icon and name, then add catalogue
-items or personal notes. Set quantities per batch and save. **Lisää listalle**
+items. Set quantities per batch and save. **Lisää listalle**
 inserts a separate copy. Use the group minus and plus buttons to change
 its multiplier, or the pencil on the list to change that copy's contents.
 The editor shows per-batch quantities and totals for multiple batches.
@@ -154,11 +155,15 @@ Tap a product to replace it. Closing the editor discards pending edits.
 The library pencil edits the template for future copies. Deleting a
 template leaves existing copies intact. Checkout combines identical SOK
 IDs across standalone items and groups, shows unlinked items separately
-and blocks totals above 999. Groups and templates stay in the local user
+and blocks unlinked items and totals above 999. Groups and templates stay in the local user
 database. No catalogue download or account sign-in is required.
 
 
-### Recognizing groups from photos (Windows)
+### Meals and servings
+
+Enter servings per batch with **Annoksia / ryhmä**. If the catalogue has a net quantity, use **Käytä osa** for grams or millilitres per batch. A recipe can share packs across groups. Checkout pools these amounts by product before rounding up. Whole packs remain additive. **Ravintoarvio** gives the known subtotal and per-serving estimates with coverage for each nutrient. Products marked as non-food are excluded. Check the original package.
+
+### Recognizing groups from photos
 
 Write a saved group name on one line, optionally followed by a count
 (e.g. Tortillat 2 or Tortillat 2x). Review shows a matching group and its

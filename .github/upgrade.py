@@ -1,5 +1,6 @@
 """Exercise an in-place update using only synthetic data on an emulator."""
 import io
+from pathlib import Path
 import re
 import subprocess
 import time
@@ -36,23 +37,31 @@ def find(label, exact=False):
     raise RuntimeError(f"Missing {label} in {labels}")
 
 
-print(adb("install", "previous-signed.apk"))
-launch()
-left, top, right, bottom = find("Lisää viisi esimerkkituotetta")
-adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
-find("Tuotteet (5)")
-adb("shell", "am", "force-stop", PACKAGE)
-print(adb("install", "-r", "Ostoslista-Beta.apk"))
-launch()
-find("Tuotteet (5)")
-find("Kevytmaito")
-print("Five saved entries survived the APK upgrade.")
-
-
 def tap(bounds):
     x, y, x2, y2 = bounds
     adb("shell", "input", "tap", str((x+x2)//2), str((y+y2)//2))
     time.sleep(2)
+
+
+legacy = Path('beta178.apk').exists()
+print(adb("install", "beta178.apk" if legacy else "previous-signed.apk"))
+launch()
+if legacy:
+    tap(find("Lisää viisi esimerkkituotetta"))
+else:
+    tap(find("Hae tuotteita"))
+    adb("shell", "input", "text", "110880850")
+    tap(find("Kevytmaito"))
+    tap(find("Lisää", exact=True))
+    tap(find("Valmis", exact=True))
+count = "Tuotteet (5)" if legacy else "Tuotteet (1)"
+find(count)
+adb("shell", "am", "force-stop", PACKAGE)
+print(adb("install", "-r", "Ostoslista-Beta.apk"))
+launch()
+find(count)
+find("Kevytmaito")
+print("Saved entries survived the APK upgrade.", "Beta 178" if legacy else "Previous signed build")
 
 
 # Exercise the release build through the system photo picker.
