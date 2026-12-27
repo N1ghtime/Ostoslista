@@ -3,6 +3,25 @@ export const lower = (s) =>
   s.toLocaleLowerCase("fi").trim().replace(/\s+/g, " ");
 const aliases = Object.fromEntries(
   Object.entries({
+    mandariini: "mandariineja mandariinit klementiini klementiinejä",
+    klementiini: "satsuma satsumia",
+    paprika: "paprikaa paprikat paprikoita",
+    paprikajauhe: "paprikajauhetta",
+    curry: "currya",
+    maustepippuri: "maustepippuria",
+    pippurisekoitus: "pippurisekoitusta",
+    salaatti: "salaattia jääsalaatti jääsalaattia",
+    kurkku: "kurkkua kurkut kurkkuja",
+    banaani: "banaania banaaneja",
+    margariini: "margariinia kasvirasvalevite kasvirasvalevitettä",
+    valkosipuli: "valkosipulia valkosipulinkynsi valkosipulinkynttä",
+    öljy: "öljyä ruokaöljyä",
+    juustoraaste: "juustoraastetta emmentalraastetta",
+    kerma: "kermaa kuohukermaa",
+    persilja: "persiljaa",
+    sokeri: "sokeria",
+    jauho: "jauhoja",
+    mozzarella: "mozzarellaa mozzarellajuusto",
     makaroni:
       "makaronia makaroneja makarooneja makaroonia makarooni sarvimakaronia täysjyvämakaronia",
     jauheliha: "jauhelihaa naudanjauhelihaa naudanjauheliha paistijauhelihaa",
@@ -12,19 +31,12 @@ const aliases = Object.fromEntries(
     kevytmaito: "kevytmaitoa",
     kananmuna: "munaa munia munat kananmunia kananmunaa kananmuna kananmunat",
     sipuli: "sipulia sipulit",
-    valkosipuli: "valkosipulia valkosipulinkynttä",
     tomaatti: "tomaattia tomaatteja",
-    paprika: "paprikaa",
-    banaani: "banaania banaaneja",
     porkkana: "porkkanaa porkkanoita",
     peruna: "perunaa perunoita",
     voi: "voita",
-    öljy: "öljyä",
     suola: "suolaa",
-    sokeri: "sokeria",
     juusto: "juustoa",
-    juustoraaste: "juustoraastetta",
-    kerma: "kermaa",
     vehnäjauho: "vehnäjauhoja",
     mustapippuri: "mustapippuria",
     valkopippuri: "valkopippuria",
@@ -39,7 +51,6 @@ const aliases = Object.fromEntries(
     mustikka: "mustikoita mustikat",
     riisi: "riisiä",
     vesi: "vettä",
-    jauho: "jauhoja",
     leipä: "leipää",
     sitruuna: "sitruunaa",
     tuorejuusto: "tuorejuustoa",
@@ -86,7 +97,14 @@ export function indexProducts(products) {
   return products.filter(available).map((p) => ({
     p,
     title: lower(p.name),
-    words: tokenize(p.name + " " + (p.brand || "") + " " + p.pack),
+    words: tokenize(
+      p.name +
+        " " +
+        (p.brand || "") +
+        " " +
+        p.pack +
+        (/paprika.*jauhett/i.test(p.name) ? " paprikajauhe" : ""),
+    ).flatMap((w) => (Object.hasOwn(aliases, w) ? [w, aliases[w]] : [w])),
     text: lower(
       [p.name, p.brand, p.category, p.pack, p.ean, p.sokId].join(" "),
     ),
@@ -125,6 +143,8 @@ function constraints(q, terms) {
       return false;
     if (/kasvipohj|vegaan/.test(q) && !/vegaan|kasvipohj/.test(text))
       return false;
+    if (terms.includes("paprika") && words.includes("paprikajauhe"))
+      return false;
     if (terms.includes("cheddar") && !text.includes("cheddar")) return false;
     return true;
   };
@@ -142,7 +162,14 @@ export function rank(
     terms = [...new Set(recipe ? tokens(q) : q.split(" ").filter(Boolean))];
   const ranked = [],
     compatible = constraints(q, terms);
-  for (const { p, title, words, text } of index) {
+  for (const {
+    p,
+    title,
+    words,
+    text,
+    frequency = 0,
+    favorite = false,
+  } of index) {
     const d = p.details || {},
       origin =
         d.variable || d.origins?.length > 1
@@ -160,6 +187,7 @@ export function rank(
     )
       continue;
     const preferred = p.sokId === pref;
+    if (price(p, store)?.available === false) continue;
     let score = preferred ? 10000 : 0,
       matched = false;
     if (q && title === q) score += 150;
@@ -204,7 +232,7 @@ export function rank(
     )
       continue;
     if (terms.length && title.startsWith(terms[0])) score += 6;
-    if (recipe) {
+    {
       if (
         /laktoosit/i.test(q) &&
         !d.claims?.includes("L") &&
@@ -231,6 +259,33 @@ export function rank(
         if (n && a.unit === n.unit) score += a.amount === n.amount ? 14 : 4;
       }
     }
+    // Text gates the candidate set. Past choices can never create an unrelated match.
+    const a = price(p, store);
+    let fit = 0;
+    if (row?.amount) {
+      const need = measure(row.amount, row.unit),
+        size = net(p);
+      if (size?.unit === need.unit)
+        fit =
+          need.amount / (Math.ceil(need.amount / size.amount) * size.amount);
+    }
+    const affinity = Math.min(1, Math.log2(1 + frequency) / 6);
+    const relevance = Math.min(
+      1,
+      score /
+        (recipe
+          ? Math.max(45, terms.length * 45)
+          : Math.max(10, terms.length * 10)),
+    );
+    const value = a ? 1 / (1 + (a.unitCents || a.cents) / 400) : 0;
+    score = preferred
+      ? 10000
+      : 40 * relevance +
+        30 * Number(favorite) +
+        15 * affinity +
+        10 * fit +
+        5 * value;
+    if (q && title === q) score += 40;
     ranked.push({ p, score });
   }
   return ranked
@@ -240,7 +295,10 @@ export function rank(
 }
 export const prefKey = (s) => "s:" + keyTerm(s);
 export function suggest(row, index, prefs, store) {
-  const pref = prefs[prefKey(row.term)] || prefs[lower(row.term)];
+  const pref =
+    prefs[prefKey(row.term)] ||
+    prefs[lower(row.term)] ||
+    prefs["fi:" + tokens(row.term).join(" ")];
   const list = rank(index, row.term, {
     recipe: true,
     row,
@@ -250,12 +308,20 @@ export function suggest(row, index, prefs, store) {
   });
   const p = list[0];
   row.id = p?.sokId || null;
+  row.confidence = !p
+    ? "none"
+    : p.sokId === pref
+      ? "saved"
+      : list.length > 1
+        ? "choices"
+        : "possible";
   row.confirmed =
     !!p &&
     (p.sokId === pref ||
       (!list[1] &&
         tokens(row.term).length === 1 &&
         tokenize(p.name).includes(tokens(row.term)[0])));
+  if (row.confirmed && p.sokId !== pref) row.confidence = "exact";
 }
 export const productRow = (p, count = 1) => ({
   term: p.name,

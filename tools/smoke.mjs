@@ -30,7 +30,7 @@ try {
     await page.waitForSelector("h1");
     await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
     await page.reload();
-    await press("Omat ryhmät");
+    await press("Ateriat");
     await press("Tuo resepti linkistä");
     await page
       .getByPlaceholder("https://…")
@@ -72,7 +72,7 @@ try {
       .first()
       .click();
     await press("Tallenna listalle");
-    await press("Omat ryhmät");
+    await press("Ateriat");
     await page.getByText("Testiateria", { exact: true }).first().click();
     await modal().getByText("Banaani", { exact: true }).first().waitFor();
     await press("Sulje", modal());
@@ -100,8 +100,12 @@ try {
     assert.ok(await search.evaluate((e) => e === document.activeElement));
     const rowHeight = await results
       .locator(".row")
-      .first()
-      .evaluate((e) => e.offsetHeight);
+      .evaluateAll(
+        (rows) =>
+          rows.map((e) => e.offsetHeight).sort((a, b) => a - b)[
+            Math.floor(rows.length / 2)
+          ],
+      );
     assert.ok(rowHeight >= 44 && rowHeight < 60);
     console.log("Compact result height", rowHeight);
     await shot("keyboard");
@@ -156,6 +160,73 @@ try {
     await page.setViewportSize({ width: 1280, height: 840 });
     await press("Ostoslista");
     await shot("desktop");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await press("Ateriat");
+    await shot("meals");
+    await press("Viikko");
+    await press("Ateria");
+    await press("Valitse", modal());
+    await page.getByText("1 ateriaa", { exact: false }).first().waitFor();
+    await shot("week");
+    await press("Luo viikon ostoslista");
+    await page.getByRole("heading", { name: /^Viikko / }).waitFor();
+    await press("Optimoi pakkaukset");
+    await press("Käytä valintaa", modal());
+    await page
+      .locator("main .row")
+      .getByText("Makaroni", { exact: true })
+      .first()
+      .waitFor();
+    await press("Lisää tuotteita");
+    await modal().getByRole("searchbox").fill("banaani");
+    await press("Suosikki · Banaani", modal());
+    await press("Valmis", modal());
+    await page.locator(".chip").first().click();
+    await page
+      .locator("main .row")
+      .getByText("Banaani", { exact: true })
+      .waitFor();
+    await press("Poista Banaani");
+    await press("Kumoa");
+    await press("Jaa lista");
+    const sharedFile = page.waitForEvent("download");
+    await press("Jaa tai lataa", modal());
+    const content = await (
+      await import("node:fs/promises")
+    ).readFile(await (await sharedFile).path());
+    assert.equal(JSON.parse(content).format, "ostoslista-one");
+    const read = page.waitForEvent("filechooser");
+    await press("Tuo lista", modal());
+    page.once("dialog", (d) => d.accept());
+    await (
+      await read
+    ).setFiles({
+      name: "Test.ostoslist",
+      mimeType: "application/octet-stream",
+      buffer: content,
+    });
+    await page.locator("dialog[open]").waitFor({ state: "hidden" });
+    await press("Asetukset");
+    await page.getByLabel("Ulkoasu").selectOption("dark");
+    await page.waitForSelector('html[data-theme="dark"]');
+    await press("Huolla luetteloa");
+    await modal().getByRole("searchbox").fill("Banaani");
+    await modal().getByText("Banaani", { exact: true }).first().click();
+    await modal().getByPlaceholder("Myymälä").fill("Test");
+    await modal().getByPlaceholder("Hinta €").fill("1.45");
+    await press("Tallenna", modal());
+    await page
+      .locator("dialog[aria-label='Muokkaa tuotetta']")
+      .waitFor({ state: "hidden" });
+    await press("Sulje", modal());
+    await press("Ostoslista");
+    await shot("dark");
+    await page.reload();
+    await page.waitForSelector('html[data-theme="dark"]');
+    await page
+      .locator("main .row")
+      .getByText("Banaani", { exact: true })
+      .waitFor();
     assert.deepEqual(errors, []);
     console.log("Browser smoke OK");
   } catch (e) {

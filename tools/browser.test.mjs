@@ -106,6 +106,189 @@ test("Reader limits origin, path, redirects, request size and output fields", as
   );
   assert.equal(hits, 1);
 });
+
+import {
+  personal,
+  savedProduct,
+  activity,
+  inspectProducts,
+} from "../companion/personal.mjs";
+import {
+  monday,
+  planList,
+  mealCopy,
+  summary,
+  pools,
+  optimize,
+} from "../companion/planner.mjs";
+import {
+  portable,
+  packList,
+  unpackList,
+  secret,
+  invitation,
+  inviteKey,
+  exchange,
+} from "../companion/share.mjs";
+const testMilk = {
+  ...milk,
+  ean: "12345678",
+  prices: [{ store: "X", cents: 100 }],
+};
+const small = {
+  ...milk,
+  sokId: "2",
+  name: "Maito 0.5 l",
+  details: { ...milk.details, net: 500 },
+  prices: [{ store: "X", cents: 65 }],
+};
+test("Purchase matching distinguishes absent and ambiguous codes and rejects other pages", () => {
+  const history = [{ name: "A", ean: "12345678", frequency: 3, count: 1 }];
+  assert.equal(personal(history, [testMilk]).matched, 1);
+  assert.equal(
+    personal(history, [testMilk, { ...testMilk, sokId: "2" }]).matched,
+    0,
+  );
+  assert.equal(
+    personal(history, [small], { 12345678: "2" }).frequency.get("2"),
+    3,
+  );
+  const page =
+    '<script id="__NEXT_DATA__" type="application/json">' +
+    JSON.stringify({
+      product: {
+        __typename: "Product",
+        sokId: "5",
+        ean: "12345678",
+        name: "Maito 1 l",
+        basicQuantityUnit: "KPL",
+      },
+    }) +
+    "</script>";
+  assert.equal(savedProduct(page, "12345678").sokId, "5");
+  assert.throws(() => savedProduct(page, "98765432"));
+  assert.throws(() => savedProduct("<script>alert(1)</script>"));
+  assert.equal(inspectProducts([testMilk], "X").missing(small), true);
+});
+test("Preference, purchase signal and mandatory claims", () => {
+  const idx = indexProducts([testMilk, small]);
+  activity(
+    {
+      history: [{ name: "Milk", ean: "12345678", frequency: 80 }],
+      favorites: ["2"],
+    },
+    idx,
+  );
+  assert.equal(rank(idx, "mai")[0].sokId, "2");
+  assert.equal(rank(idx, "mai", { pref: milk.sokId })[0].sokId, milk.sokId);
+  assert.equal(
+    rank(idx, "maito", { pref: milk.sokId, filter: { claims: ["G"] } }).length,
+    0,
+  );
+  assert.equal(ingredient("2 tl suolaa (halutessasi)").status, "omit");
+  assert.equal(
+    readLines("Nimi\nAinekset\n1 l maitoa\nValmistusohjeet\nTesti").length,
+    1,
+  );
+});
+test("Exact package combinations, price, pantry, serving and week isolation", () => {
+  const need = { unit: "ml", amount: 1400 };
+  const choices = [testMilk, small];
+  assert.equal(optimize(need, choices, "price", "X").cents, 165);
+  assert.equal(
+    optimize(need, choices, "few", "X").packs.reduce((a, b) => a + b.count, 0),
+    2,
+  );
+  assert.equal(optimize(need, choices, "waste", "X").extra, 100);
+  assert.equal(
+    optimize(need, choices, "favorite", "X", ["2"]).packs[0].count,
+    3,
+  );
+  assert.equal(optimize(need, choices, "price", "unknown"), null);
+  assert.equal(optimize({ ...need, unit: "g" }, choices, "few", "X"), null);
+  const days = monday(new Date(2026, 11, 30));
+  assert.equal(days[0], "2026-12-28");
+  assert.equal(days[6], "2027-01-03");
+  const row = { ...ingredient("7 dl maitoa"), id: milk.sokId, confirmed: true };
+  const meal = {
+    name: "A",
+    icon: "A",
+    servings: 2,
+    base: 2,
+    batches: 1,
+    parts: [row],
+  };
+  const week = { [days[0]]: [meal], [days[1]]: [mealCopy(meal, 2)] };
+  const list = planList(week, days);
+  const m = new Map([[milk.sokId, testMilk]]);
+  assert.equal(pools(list, m)[0].amount, 1400);
+  assert.equal(summary(list, m, "X").cents, 200);
+  assert.equal(summary(list, m, "X").protein, 42);
+  assert.equal(
+    summary(
+      planList(week, days, [{ id: milk.sokId, have: 1, home: true }]),
+      m,
+      "X",
+    ).cents,
+    0,
+  );
+  list.groups[0].parts[0].status = "omit";
+  assert.equal(row.status, "buy");
+});
+test("Personal settings round trip, sharing excludes private fields and detects tampering", async () => {
+  const state = initial();
+  state.favorites = ["2"];
+  state.theme = "dark";
+  state.links = { test: "2" };
+  state.diet = ["L"];
+  state.pantry = [{ id: "2", have: 0, target: 2, home: true }];
+  state.week = {
+    "2026-12-28": [
+      {
+        name: "Meal",
+        icon: "A",
+        base: 1,
+        batches: 1,
+        servings: 1,
+        parts: [productRow(milk)],
+      },
+    ],
+  };
+  const list = state.lists[0];
+  list.photo = "YWJj";
+  list.groups = [
+    {
+      ...state.week["2026-12-28"][0],
+      thumbnail: "data:image/jpeg;base64,YWJj",
+      url: "https://www.valio.fi/reseptit/testi/",
+    },
+  ];
+  assert.deepEqual(await readBackup(await backup(state)), state);
+  const wire = packList(list);
+  assert.doesNotMatch(wire, /photo|YWJj|valio|favorite|history|thumbnail/);
+  assert.deepEqual(unpackList(wire), portable(list));
+  const key = secret(),
+    room = { key, revision: 0, owner: secret() };
+  assert.equal(inviteKey(invitation(key)), key);
+  assert.throws(() => inviteKey(invitation(key).replace("n1ghtime", "test")));
+  let cipher;
+  await exchange(room, "PUT", list, async (url, o) => {
+    cipher = o.body;
+    assert.ok(!cipher.includes("Meal"));
+    assert.ok(!JSON.stringify(o).includes(key));
+    return Response.json({ revision: 1 });
+  });
+  const get = async () => Response.json({ revision: 1, cipher });
+  assert.deepEqual(
+    (await exchange({ key, revision: 0 }, "GET", null, get)).list,
+    portable(list),
+  );
+  await assert.rejects(
+    exchange({ key: secret(), revision: 0 }, "GET", null, get),
+  );
+  cipher = (cipher[0] === "A" ? "B" : "A") + cipher.slice(1);
+  await assert.rejects(exchange({ key, revision: 0 }, "GET", null, get));
+});
 test("Review edits only the contributors, keeping pantry, pending and template rows", () => {
   const template = { batches: 2, parts: [productRow(milk)] };
   const list = { items: [], groups: [structuredClone(template)] };

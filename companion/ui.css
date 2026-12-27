@@ -1,6 +1,202 @@
 * {
   box-sizing: border-box;
 }
+
+.scan-preview {
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+}
+
+.quick-empty,
+.checkout {
+  display: none;
+}
+.rail {
+  display: flex;
+  gap: 8px;
+  overflow: auto;
+  padding: 2px;
+  scrollbar-width: thin;
+}
+.chip {
+  flex: none;
+  padding: 8px 12px;
+  border-radius: 28px;
+  font-size: 13px;
+  font-weight: 600;
+  gap: 6px;
+  max-width: 230px;
+}
+.chip svg {
+  width: 15px;
+}
+.result-line {
+  gap: 2px;
+}
+.result-line .tile {
+  min-width: 0;
+}
+.result-line .icon {
+  min-width: 40px;
+  color: var(--muted);
+}
+.result-line .icon[aria-pressed="true"] {
+  color: #986502;
+}
+.result-line .icon[aria-pressed="true"] path {
+  fill: #ffdc76;
+}
+.meal-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(315px, 100%), 1fr));
+  gap: 16px;
+}
+.meal-card {
+  grid-template-rows: auto 1fr auto;
+}
+.meal-card .tile {
+  padding: 0;
+}
+.meal-card .pic,
+.meal-card .pic img {
+  width: 76px;
+  height: 76px;
+  border-radius: 16px;
+  object-fit: cover;
+  font-size: 34px;
+}
+.meal-card .tile b {
+  font-size: 18px;
+}
+.metrics {
+  border-radius: 14px;
+  padding: 12px;
+  background: #f2f6ef;
+  font-size: 14px;
+}
+.metrics p {
+  font-size: 13px;
+}
+.shop .row {
+  touch-action: pan-y pinch-zoom;
+}
+.shop .panel {
+  min-width: 0;
+}
+.shop .stack {
+  min-width: 0;
+}
+button.primary,
+a.button.primary {
+  background: #165840;
+  color: #fff;
+}
+@media (max-width: 740px) {
+  header {
+    margin-bottom: 14px;
+  }
+  nav {
+    gap: 1px;
+  }
+  nav button {
+    min-width: 0;
+    font-size: 11px;
+    padding-inline: 3px;
+  }
+  .shop:has(.checkout) {
+    padding-bottom: 72px;
+  }
+  .checkout {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    position: fixed;
+    bottom: calc(65px + env(safe-area-inset-bottom));
+    left: 0;
+    right: 0;
+    padding: 8px 16px;
+    z-index: 3;
+    box-shadow: 0 -4px 22px #12281b12;
+    background: white;
+    border-bottom: 1px solid var(--line);
+  }
+  .checkout p {
+    font-size: 12px;
+  }
+  #notice {
+    bottom: 150px;
+  }
+  .shop .panel:first-child {
+    gap: 10px;
+  }
+  .shop .row {
+    padding-block: 3px;
+  }
+  .result-line .icon {
+    min-height: 42px;
+  }
+  .meal-card .pic,
+  .meal-card .pic img {
+    height: 64px;
+    width: 64px;
+  }
+  .shop .panel:first-child .search {
+    position: sticky;
+    top: 6px;
+    z-index: 1;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --line: #3a5146;
+  --green: #99e1b5;
+  --muted: #bad0c5;
+  background: #0f1915;
+  color: #edf6f1;
+}
+[data-theme="dark"]
+  :is(
+    header,
+    nav,
+    .panel,
+    .box,
+    .search,
+    .checkout,
+    dialog > .between,
+    dialog > footer,
+    button,
+    a.button,
+    input,
+    select,
+    textarea
+  ) {
+  background: #192823;
+  color: inherit;
+}
+[data-theme="dark"] :is(dialog, .metrics, .pic, .soft, #camera) {
+  background: #21362e;
+  color: #edf6f1;
+}
+[data-theme="dark"] :is(.primary, a.button.primary) {
+  background: #8adca8;
+  color: #113525;
+}
+[data-theme="dark"]
+  :is(.tint, .badge, nav button.active, button:hover, a.button:hover) {
+  background: #345243;
+  color: #b8f5ce;
+}
+[data-theme="dark"] .danger {
+  color: #ffafa2;
+}
+[data-theme="dark"] .warn {
+  background: #513b20;
+  color: #ffe0ac;
+}
+[data-theme="dark"] a {
+  color: var(--green);
+}
 :root {
   font:
     16px/1.45 system-ui,

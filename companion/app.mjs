@@ -1,4 +1,23 @@
 import {
+  packList,
+  unpackList,
+  exchange,
+  secret,
+  invitation,
+  inviteKey,
+} from "./share.mjs";
+import {
+  strategies,
+  optimize,
+  pools,
+  monday,
+  planList,
+  summary,
+  mealCopy,
+} from "./planner.mjs";
+import { editProduct, audit, imageEditor } from "./editor.mjs";
+import { activity, savedProduct, historyKey, cost } from "./personal.mjs";
+import {
   el,
   div,
   stack,
@@ -36,7 +55,7 @@ import {
 } from "./recipes.mjs";
 import {
   lower,
-  available,
+  tokens,
   price,
   sale,
   net,
@@ -50,7 +69,6 @@ import {
   totals,
   reviewSources,
   updateReviewed,
-  nutrition,
   basket,
 } from "./shop.mjs";
 import { zipSources, purchaseHistory } from "./history.mjs";
@@ -71,11 +89,27 @@ import { recognize, installOcr, diagnostics } from "./device.mjs";
 const main = document.querySelector("main"),
   nav = document.querySelector("nav"),
   camera = document.querySelector("#camera");
+let shared,
+  linked,
+  syncing = false,
+  syncTimer,
+  syncStatus = "",
+  incomingInvite;
+if (location.hash.startsWith("#koti=")) {
+  incomingInvite = location.href;
+  historyReplace();
+}
+function historyReplace() {
+  window.history.replaceState(null, "", location.pathname);
+}
 let db,
   s,
   c,
   map,
   index,
+  stats,
+  undoRemoval,
+  weekOffset = 0,
   tab = 0,
   update,
   unsaved = false;
@@ -84,13 +118,22 @@ const current = () => s.lists[s.current],
 const when = () => new Date().toISOString().replaceAll(":", "-");
 function reindex() {
   index = indexProducts(c.products);
+  stats = activity(s, index);
+  index = index.filter(
+    ({ p }) =>
+      price(p, s.store)?.available !== false &&
+      (s.diet?.every((k) => p.details?.claims?.includes(k)) ?? true),
+  );
   map = new Map(index.map(({ p }) => [p.sokId, p]));
 }
 function save() {
   unsaved = true;
   const snap = clone(validate(s));
   return db
-    .put({ state: snap })
+    .put({
+      state: snap,
+      connection: shared ? { ...shared, index: s.lists.indexOf(linked) } : null,
+    })
     .then(() => {
       unsaved = false;
     })
@@ -103,6 +146,11 @@ async function changed(msg) {
   await save();
   render();
   if (msg) flash(msg);
+  if (shared && linked && packList(linked) !== shared.base) {
+    syncStatus = "Odottaa lähetystä";
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(() => syncRoom(), 600);
+  }
 }
 async function start() {
   try {
@@ -112,8 +160,28 @@ async function start() {
       (await db.get("catalogue")) ||
       (await (await fetch("./starter.txt")).json());
     validate(s);
+    shared = await db.get("connection");
+    linked = s.lists[shared?.index];
+    if (!linked) shared = null;
     reindex();
     render();
+    if (incomingInvite) shareDialog(incomingInvite);
+    window.addEventListener("hashchange", () => {
+      if (location.hash.startsWith("#koti=")) {
+        const url = location.href;
+        historyReplace();
+        shareDialog(url);
+      }
+    });
+    if (shared) syncRoom();
+    setInterval(() => {
+      if (!document.hidden && navigator.onLine && linked === current())
+        syncRoom();
+    }, 15000);
+    window.addEventListener("online", () => syncRoom());
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) syncRoom();
+    });
     if ("serviceWorker" in navigator) {
       const reg = await navigator.serviceWorker
         .register("./sw.js")
@@ -140,9 +208,22 @@ async function start() {
     );
   }
 }
+const theme = matchMedia("(prefers-color-scheme: dark)");
+function setTheme() {
+  document.documentElement.dataset.theme =
+    !s.theme || s.theme === "auto"
+      ? theme.matches
+        ? "dark"
+        : "light"
+      : s.theme;
+}
+theme.onchange = () => {
+  if (s) setTheme();
+};
 function render() {
+  setTheme();
   nav.replaceChildren(
-    ...["Ostoslista", "Omat ryhmät", "Asetukset"].map((t, i) =>
+    ...["Ostoslista", "Ateriat", "Viikko", "Asetukset"].map((t, i) =>
       btn(
         t,
         () => {
@@ -151,11 +232,11 @@ function render() {
           scrollTo(0, 0);
         },
         tab === i ? "active" : "",
-        ["list", "groups", "settings"][i],
+        ["list", "groups", "calendar", "settings"][i],
       ),
     ),
   );
-  main.replaceChildren([shopping, groups, settings][tab]());
+  main.replaceChildren([shopping, groups, weekView, settings][tab]());
   if (unsaved)
     main.prepend(
       warning("Tallennus kesken tai tila loppui. Vie varmuuskopio."),
@@ -307,10 +388,10 @@ function picker({ term = "", row, onPick, multi = false }) {
   foot.append(btn("Valmis", close, "primary full"));
   function refresh() {
     const pref =
-      initial &&
-      ((row.ean && index.find((e) => e.p.ean === row.ean)?.p.sokId) ||
-        s.preferences[prefKey(term)] ||
-        s.preferences[lower(term)]);
+      (initial && stats.rows.find((e) => e.row === row)?.product?.sokId) ||
+      s.preferences[prefKey(q.value)] ||
+      s.preferences[lower(q.value)] ||
+      s.preferences["fi:" + tokens(q.value).join(" ")];
     let list = rank(index, q.value, {
       filter,
       store: s.store,
@@ -337,6 +418,8 @@ function picker({ term = "", row, onPick, multi = false }) {
         await onPick(p, n);
         if (remember && term.trim()) {
           s.preferences[prefKey(term)] = p.sokId;
+          if (tokens(term).length)
+            s.preferences["fi:" + tokens(term).join(" ")] = p.sokId;
           await save();
         }
         if (!multi) close();
@@ -377,7 +460,21 @@ function picker({ term = "", row, onPick, multi = false }) {
         },
         icon(multi ? "plus" : "next"),
       );
-      box.append(b);
+      const star = tool("star", "Suosikki · " + p.name, async () => {
+        const id = p.sokId;
+        s.favorites ||= [];
+        s.favorites = s.favorites.includes(id)
+          ? s.favorites.filter((x) => x !== id)
+          : [...s.favorites, id];
+        reindex();
+        await changed();
+        refresh();
+      });
+      star.setAttribute(
+        "aria-pressed",
+        String(s.favorites?.includes(p.sokId) || false),
+      );
+      box.append(div("line result-line", b, star));
       results.append(box);
     }
     if (list.length > limit)
@@ -423,6 +520,38 @@ function search() {
     tool("plus", "Lisää tuotteita", q.onclick),
   );
 }
+function removeAt(list, collection, i) {
+  const [removed] = list[collection].splice(i, 1);
+  undoRemoval = { list, collection, i, removed };
+  return changed();
+}
+function quickPicks() {
+  const popular = index
+    .filter((e) => e.favorite || e.frequency)
+    .sort(
+      (a, b) =>
+        Number(b.favorite) - Number(a.favorite) || b.frequency - a.frequency,
+    );
+  if (!popular.length) return div("quick-empty");
+  const rail = div("rail");
+  for (const e of popular.slice(0, 20))
+    rail.append(
+      btn(
+        (e.favorite ? "★ " : "") + e.p.name,
+        async () => {
+          await add(productRow(e.p));
+          flash("Lisätty · " + e.p.name);
+        },
+        "chip",
+        "plus",
+      ),
+    );
+  return div(
+    "stack tight",
+    el("small", "eyebrow", "Suosikit ja usein ostetut"),
+    rail,
+  );
+}
 function shopping() {
   const l = current(),
     cart = totals(l, map);
@@ -454,8 +583,7 @@ function shopping() {
           return changed();
         }),
         tool("close", "Poista " + r.term, () => {
-          l.items.splice(i, 1);
-          return changed();
+          return removeAt(l, "items", i);
         }),
       ),
     );
@@ -481,12 +609,30 @@ function shopping() {
           return changed();
         }),
         tool("close", "Poista ryhmä", () => {
-          l.groups.splice(i, 1);
-          return changed();
+          return removeAt(l, "groups", i);
         }),
       ),
     ),
   );
+  for (const [i, row] of [...rows.children].entries()) {
+    let start;
+    row.ontouchstart = (e) => {
+      start = e.touches.length === 1 ? e.touches[0] : null;
+    };
+    row.ontouchcancel = () => (start = null);
+    row.ontouchend = run((e) => {
+      if (!start) return;
+      const dx = start.clientX - e.changedTouches[0].clientX;
+      const dy = start.clientY - e.changedTouches[0].clientY;
+      start = null;
+      if (dx > 96 && dx > 2 * Math.abs(dy)) {
+        if (e.cancelable) e.preventDefault();
+        return i < l.items.length
+          ? removeAt(l, "items", i)
+          : removeAt(l, "groups", i - l.items.length);
+      }
+    });
+  }
   if (!rows.children.length) {
     const img = el("img");
     img.src = "bag.svg";
@@ -503,9 +649,32 @@ function shopping() {
   const left = panel(
     split(
       div("grow", heading("S-ryhmä", l.title)),
+      tool("share", "Jaa lista", () => shareDialog()),
       tool("edit", "Hallitse listoja", manageLists),
     ),
+    linked === l &&
+      btn(
+        "Yhteinen lista · " + (syncStatus || "Yhdistetään"),
+        () => shareDialog(),
+        "tint",
+        "share",
+      ),
     search(),
+    quickPicks(),
+    undoRemoval?.list === l &&
+      split(
+        note("Rivi poistettu"),
+        btn(
+          "Kumoa",
+          () => {
+            const u = undoRemoval;
+            undoRemoval = null;
+            l[u.collection].splice(u.i, 0, u.removed);
+            return changed();
+          },
+          "tint",
+        ),
+      ),
     rows,
   );
   const total = cart.lines.reduce((a, v) => a + v.count, 0);
@@ -516,6 +685,7 @@ function shopping() {
     div(
       "panel stack soft",
       title("Ostokset"),
+      btn("Kotivarasto", pantry),
       split(note("Tuotteita"), bold(cart.lines.length + " erilaista")),
       split(note("Pakkauksia"), bold(total + " kpl")),
       prices.length > 0 &&
@@ -524,10 +694,16 @@ function shopping() {
       cart.pending.length > 0 &&
         warning(cart.pending.length + " riviä odottaa valintaa"),
       btn("Tarkista ostokset", preview, "primary", "cart"),
+      pools(l, map).length > 0 && btn("Optimoi pakkaukset", packOptions),
     ),
     panel(
       title("Omat ryhmät"),
-      ...s.templates
+      ...[...s.templates]
+        .sort(
+          (a, b) =>
+            ((s.recent || []).indexOf(a.name) + 1 || 99) -
+            ((s.recent || []).indexOf(b.name) + 1 || 99),
+        )
         .slice(0, 4)
         .map((g, i) =>
           tile(
@@ -550,7 +726,25 @@ function shopping() {
       ),
     ),
   );
-  return div("layout", left, right);
+  const ready = !!(cart.lines.length || cart.pending.length);
+  const dock =
+    ready &&
+    div(
+      "checkout",
+      div(
+        "grow",
+        bold(total + " kpl"),
+        note(
+          cart.pending.length
+            ? cart.pending.length + " tarkistettavaa"
+            : prices.every(Number.isFinite)
+              ? fmt(prices.reduce((a, b) => a + b, 0) / 100) + " €"
+              : "Ostoslista",
+        ),
+      ),
+      btn("Siirry S-kauppaan", preview, "primary", "cart"),
+    );
+  return div("layout shop", left, right, dock);
 }
 function manageLists() {
   const { body, close } = modal("Omat listat"),
@@ -598,6 +792,22 @@ async function preview() {
     const cart = totals(list, map);
     body.replaceChildren();
     foot.replaceChildren();
+    const subtotal = cost(cart, map, s.store);
+    if (subtotal.known)
+      body.append(
+        bold(
+          (subtotal.complete
+            ? "Arvio yhteensä"
+            : "Tunnetut hinnat (" +
+              subtotal.known +
+              "/" +
+              (cart.lines.length + cart.pending.length) +
+              ")") +
+            " · " +
+            fmt(subtotal.cents / 100) +
+            " €",
+        ),
+      );
     if (cart.pending.length)
       body.append(warning("Valitse puuttuvat tuotteet ja vahvista määrät."));
     for (const r of cart.pending) {
@@ -618,9 +828,21 @@ async function preview() {
       );
     }
     for (const v of cart.lines) {
+      const product = map.get(v.id),
+        offer = price(product, s.store);
       body.append(
         split(
-          div("grow", bold(v.name), note(v.count + " kpl")),
+          div(
+            "grow",
+            bold(v.name),
+            note(v.count + " kpl"),
+            el(
+              "small",
+              "",
+              product?.pack || "",
+              offer ? " · " + fmt((v.count * offer.cents) / 100) + " €" : "",
+            ),
+          ),
           btn(
             "Muokkaa",
             () => editLine(reviewSources(list, map, v.id), v.count),
@@ -720,7 +942,7 @@ async function preview() {
 }
 function groups() {
   const area = stack(
-    heading("Ruokalista", "Omat ryhmät"),
+    heading("Omat ryhmät", "Ateriat"),
     actions(
       btn("Tuo resepti linkistä", importRecipe, "primary", "link"),
       btn("Uusi ryhmä", () => edit(), "", "plus"),
@@ -735,28 +957,53 @@ function groups() {
         ),
       ),
     );
-  s.templates.forEach((g, i) =>
-    area.append(
-      div(
-        "box line",
+  const cards = div("meal-grid"),
+    q = input("", "Hae ateriaa tai ainesta", "search");
+  function show() {
+    cards.replaceChildren();
+    s.templates.forEach((g, i) => {
+      if (
+        !lower(g.name + " " + g.parts.map((r) => r.term).join(" ")).includes(
+          lower(q.value),
+        )
+      )
+        return;
+      let batches = g.batches;
+      const metrics = summary({ items: [], groups: [g] }, map, s.store);
+      cards.append(
         div(
-          "grow",
+          "meal-card box stack tight",
           tile(
-            g.icon,
+            mealPicture(g),
             g.name,
-            (g.draft ? "Luonnos · " : "") +
-              g.servings +
-              " annosta · " +
-              g.parts.length +
-              " ainesta",
+            [
+              g.draft ? "Luonnos" : "",
+              g.servings + " annosta",
+              g.minutes && g.minutes + " min",
+            ]
+              .filter(Boolean)
+              .join(" · "),
             () => edit(g, "template", i),
             icon("edit"),
           ),
+          metricsView(metrics, true),
+          split(
+            step(batches, (v) => (batches = v), "Erät"),
+            btn(
+              g.draft ? "Viimeistele" : "Lisää",
+              () =>
+                g.draft ? edit(g, "template", i) : addCopy({ ...g, batches }),
+              "primary",
+              "plus",
+            ),
+          ),
         ),
-        btn("Lisää", () => addCopy(g), "tint", "plus"),
-      ),
-    ),
-  );
+      );
+    });
+  }
+  q.oninput = show;
+  if (s.templates.length) area.append(q, cards);
+  show();
   return area;
 }
 function addCopy(g) {
@@ -766,6 +1013,10 @@ function addCopy(g) {
     return;
   }
   current().groups.push(copy);
+  s.recent = [
+    copy.name,
+    ...(s.recent || []).filter((n) => n !== copy.name),
+  ].slice(0, 8);
   tab = 0;
   return changed("Lisätty listalle · " + g.name);
 }
@@ -847,6 +1098,7 @@ function importRecipe() {
             "Linkkiä ei voitu lukea. Avaa resepti ja liitä ainekset tai tuo tallennettu HTML-sivu.",
           ),
           link("Avaa resepti", u),
+          btn("Liitä sivun teksti", () => text.focus()),
         );
       } finally {
         get.disabled = false;
@@ -894,6 +1146,9 @@ function importRecipe() {
     field("Nimi", name),
     field("Annoksia lähteessä", portion),
     field("Liitä ainekset", text),
+    note(
+      "Voit myös liittää koko sivun tekstin. Ainekset- ja Valmistus-otsikot rajaavat aineslistan.",
+    ),
     btn("Vie aineslista tiedostoon", () => {
       readLines(text.value);
       const data = {
@@ -972,40 +1227,18 @@ function edit(original, mode = "new", idx = -1) {
       "⭐",
     ];
   name.maxLength = 160;
+  const thumbnail = imageEditor(g.thumbnail, "Valitse aterian kuva"),
+    minutes = input(g.minutes || "", "Valmistusaika minuutteina", "number");
+  minutes.min = 1;
+  minutes.max = 10080;
   const options = Object.fromEntries([g.icon, ...icons].map((i) => [i, i]));
   const refresh = () => {
     rows.replaceChildren();
     const pending = (r) => r.status === "buy" && !purchase(r, g, map.get(r.id));
-    const n = g.parts.filter(pending).length,
-      nu = nutrition(g, map);
     summary.replaceChildren(
+      metricsView(mealMetrics(g), true),
       note(
-        g.parts.length +
-          " ainesta · " +
-          n +
-          " tarkistettavaa · " +
-          g.servings * g.batches +
-          " annosta",
-      ),
-      note(
-        nu.known === 0 && nu.energy === 0
-          ? "Ravintoarvot puuttuvat"
-          : "Proteiinia " +
-              fmt(nu.protein / (g.servings * g.batches)) +
-              " g (" +
-              nu.known +
-              "/" +
-              nu.foods +
-              ") · " +
-              fmt(nu.kcal / (g.servings * g.batches)) +
-              " kcal (" +
-              nu.energy +
-              "/" +
-              nu.foods +
-              ") / annos" +
-              (nu.known < nu.foods || nu.energy < nu.foods
-                ? " · osittainen arvio"
-                : ""),
+        g.parts.length + " ainesta · " + g.servings * g.batches + " annosta",
       ),
     );
     for (const r of [...g.parts].sort(
@@ -1020,6 +1253,7 @@ function edit(original, mode = "new", idx = -1) {
           term: r.term,
           onPick: (newP) => {
             r.id = newP.sokId;
+            r.confidence = "manual";
             r.confirmed = true;
             refresh();
           },
@@ -1034,7 +1268,24 @@ function edit(original, mode = "new", idx = -1) {
           }),
         ),
       );
+      if (r.optional)
+        box.append(note("Valinnainen aines · voit ottaa sen mukaan"));
       if (r.status !== "omit") {
+        if (r.confidence)
+          box.append(
+            el(
+              "small",
+              "badge",
+              {
+                saved: "Muistettu valinta",
+                choices: "Useita vaihtoehtoja",
+                exact: "Nimiosuma",
+                possible: "Tarkista ehdotus",
+                none: "Valitse luettelosta",
+                manual: "Oma valinta",
+              }[r.confidence] || "Tarkista",
+            ),
+          );
         box.append(
           tile(
             picture(p),
@@ -1229,6 +1480,15 @@ function edit(original, mode = "new", idx = -1) {
       field("Nimi", name),
     ),
   );
+  body.append(
+    el(
+      "details",
+      "",
+      el("summary", "", "Kuva ja valmistusaika"),
+      thumbnail.element,
+      field("Valmistusaika (min)", minutes),
+    ),
+  );
   if (g.url)
     body.append(
       link("Avaa resepti · " + new URL(g.url).hostname, recipeURL(g.url)),
@@ -1270,6 +1530,13 @@ function edit(original, mode = "new", idx = -1) {
   );
   function commit(draft, addNow = false) {
     g.name = name.value.trim();
+    g.thumbnail = thumbnail.value();
+    g.minutes = +minutes.value || undefined;
+    check(
+      !g.minutes ||
+        (Number.isInteger(g.minutes) && g.minutes > 0 && g.minutes <= 10080),
+      "Tarkista valmistusaika.",
+    );
     check(g.name && g.parts.length, "Lisää nimi ja vähintään yksi aines.");
     g.draft = draft;
     if (mode === "copy") current().groups[idx] = g;
@@ -1388,17 +1655,22 @@ function settings() {
               s.store,
               (v) => {
                 s.store = v;
+                reindex();
                 return changed();
               },
             ),
           ),
           actions(
             btn("Tuo luettelo", importFile),
+            btn("Huolla luetteloa", () =>
+              audit(() => c, s.store, manualProduct),
+            ),
             btn("Vie luettelo", async () =>
               saveBlob(new Blob([await exportCatalogue(c)]), "luettelo.json"),
             ),
             btn("Edellinen luettelo", undo),
-            btn("Uusi tuote", manualProduct),
+            btn("Uusi tuote", () => manualProduct()),
+            btn("Tuo tuotesivu", () => fromPage()),
           ),
         ),
         panel(
@@ -1410,6 +1682,13 @@ function settings() {
         ),
         panel(
           title("Ostohistoria"),
+          note(
+            stats.matched +
+              " / " +
+              stats.rows.length +
+              " tuotetta yhdistetty luetteloon",
+          ),
+          btn("Oma tuoteluettelo", resolveHistory, "primary"),
           note(
             "Valitse S-ryhmän ZIP tai ostosten CSV. Tiedot luetaan tässä selaimessa. Vain valitut tuotteet tallennetaan.",
           ),
@@ -1447,6 +1726,18 @@ function settings() {
       stack(
         panel(
           title("Tämän laitteen tiedot"),
+          field(
+            "Ulkoasu",
+            select(
+              { auto: "Järjestelmän mukaan", light: "Vaalea", dark: "Tumma" },
+              s.theme || "auto",
+              (v) => {
+                s.theme = v;
+                return changed();
+              },
+            ),
+          ),
+          btn("Kotivarasto", pantry),
           note(
             "Tiedot tallentuvat tähän selaimeen. Sivustotietojen tyhjennys poistaa paikalliset tiedot.",
           ),
@@ -1457,6 +1748,26 @@ function settings() {
                 ? "Pysyvä tallennus sallittu"
                 : "Selain ei myöntänyt lupaa.",
             ),
+          ),
+        ),
+        panel(
+          title("Ruokarajoitteet"),
+          note(
+            "Haussa ja automaattisissa valinnoissa näytetään vain tuotteet, joilla on kaikki valitut merkinnät. Tarkista aina pakkaus.",
+          ),
+          ...Object.entries({
+            G: "Gluteeniton",
+            L: "Laktoositon",
+            M: "Maidoton",
+            V: "Vegaaninen",
+          }).map(([k, t]) =>
+            checkBox(t, s.diet?.includes(k), async (v) => {
+              s.diet = v
+                ? [...(s.diet || []), k]
+                : (s.diet || []).filter((a) => a !== k);
+              reindex();
+              await changed();
+            }),
           ),
         ),
         panel(
@@ -1476,6 +1787,10 @@ function settings() {
                 split(
                   note(a + " → " + (map.get(b)?.name || b)),
                   btn("Unohda", () => {
+                    if (k === "preferences" && a.startsWith("s:")) {
+                      const alias = "fi:" + tokens(a.slice(2)).join(" ");
+                      if (s[k][alias] === b) delete s[k][alias];
+                    }
                     delete s[k][a];
                     return changed();
                   }),
@@ -1495,56 +1810,15 @@ function settings() {
     ),
   );
 }
-function manualProduct() {
-  const { body, foot, close } = modal("Uusi tuote"),
-    name = input("", "Nimi"),
-    pack = input("", "Esim. 500 g"),
-    id = input("", "SOK-tunnus"),
-    url = input("", "S-kaupat-tuotelinkki");
-  body.append(
-    name,
-    pack,
-    id,
-    url,
-    note(
-      "Tarkista SOK-tunnus ennen tallennusta. EAN ei kelpaa siirtotunnukseksi.",
-    ),
-  );
-  foot.append(
-    btn(
-      "Tallenna",
-      async () => {
-        check(
-          !c.products.some((p) => p.sokId === id.value),
-          "Tunnus on jo käytössä.",
-        );
-        const row = {
-          sokId: id.value,
-          name: name.value.trim(),
-          pack: pack.value.trim(),
-        };
-        if (url.value) {
-          const u = new URL(url.value);
-          check(
-            u.origin === "https://www.s-kaupat.fi" &&
-              u.pathname.startsWith("/tuote/"),
-          );
-          const ean = u.pathname.match(/\/(\d{8,14})\/?$/)?.[1];
-          if (ean) row.ean = ean;
-        }
-        const updated = await catalogue(
-          JSON.stringify({ version: 1, products: [row] }),
-          c,
-        );
-        await db.put({ catalogue: updated });
-        c = updated;
-        reindex();
-        close();
-        render();
-      },
-      "primary",
-    ),
-  );
+function manualProduct(seed = {}, existing, refresh) {
+  editProduct(seed, existing, c, s.store, async (updated, p) => {
+    await db.put({ previousCatalogue: c, catalogue: updated });
+    c = updated;
+    if (!s.store && p.prices?.length === 1) s.store = p.prices[0].store;
+    reindex();
+    await changed("Tuote tallennettu");
+    refresh?.();
+  });
 }
 function restore(incoming) {
   const { body, foot, close } = modal("Palauta varmuuskopio");
@@ -1583,8 +1857,21 @@ function restore(incoming) {
           if (mode === "replace" && !confirm("Korvataanko nykyiset tiedot?"))
             return;
           const state = merge(s, incoming, mode);
-          await db.put({ previous: s, state });
+          if (shared) {
+            check(!syncing, "Odota synkronoinnin päättymistä.");
+            check(!shared.owner, "Lopeta tai irrota jako ennen palautusta.");
+            if (
+              !confirm(
+                "Palautus irrottaa tämän laitteen yhteisestä listasta. Jatketaanko?",
+              )
+            )
+              return;
+          }
+          await db.put({ previous: s, state, connection: null });
+          shared = linked = null;
+          undoRemoval = null;
           s = state;
+          reindex();
           close();
           render();
           flash("Varmuuskopio palautettu");
@@ -1651,6 +1938,14 @@ function history(rows, preview) {
   foot.append(more);
   if (preview)
     foot.append(
+      btn("Valitse kaikki hakutulokset", () => {
+        for (const r of filtered) selected.add(r);
+        q.oninput();
+      }),
+      btn("Tyhjennä valinnat", () => {
+        selected.clear();
+        q.oninput();
+      }),
       btn(
         "Tallenna valitut",
         () => {
@@ -1662,6 +1957,7 @@ function history(rows, preview) {
               ]),
             ).values(),
           ];
+          reindex();
           close();
           return changed();
         },
@@ -1674,15 +1970,749 @@ camera.onclick = () => {
   const { body, close } = modal("Lue ostoslista");
   async function scan(file) {
     close();
-    await recognize(file, s, index, map, (rows) => {
-      current().items.push(...rows);
-      tab = 0;
-      return changed();
-    });
+    await recognize(
+      file,
+      s,
+      index,
+      map,
+      (rows) => {
+        current().items.push(...rows);
+        tab = 0;
+        return changed();
+      },
+      picker,
+    );
   }
   body.append(
     btn("Ota kuva", () => choose("image/*", scan, true), "primary", "camera"),
     btn("Valitse kuva tai kuvakaappaus", () => choose("image/*", scan)),
-    note("Kuvaa ei lähetetä verkkoon."),
+    note("Rajaa kuvaan vain ostoslista. Kuva luetaan tällä laitteella."),
+    btn("Valmistele tunnistus", installOcr),
   );
 };
+
+function resolveHistory() {
+  const { body, foot } = modal("Oma tuoteluettelo");
+  const q = input("", "Hae nimellä tai viivakoodilla", "search"),
+    rows = stack(),
+    summary = note("");
+  let unresolved = true,
+    limit = 40;
+  const refresh = () => {
+    const all = stats.rows.filter(
+      ({ row, product }) =>
+        (!unresolved || !product) &&
+        lower(row.name + " " + (row.ean || "")).includes(lower(q.value)),
+    );
+    summary.textContent =
+      stats.matched +
+      " / " +
+      stats.rows.length +
+      " yhdistetty · " +
+      all.length +
+      " hakutulosta";
+    rows.replaceChildren();
+    for (const { row, product, manual, conflict } of all.slice(0, limit)) {
+      const key = historyKey(row);
+      const assign = async (p) => {
+        s.links ||= {};
+        if (p) s.links[key] = p.sokId;
+        else delete s.links[key];
+        reindex();
+        await changed();
+        refresh();
+      };
+      rows.append(
+        div(
+          "box stack tight",
+          bold(row.name),
+          note(
+            [
+              row.ean,
+              row.frequency && row.frequency + " ostoa",
+              product
+                ? (manual ? "Oma valinta · " : "EAN · ") + product.name
+                : conflict
+                  ? "Useita osumia"
+                  : "Ei yhdistetty",
+            ]
+              .filter(Boolean)
+              .join(" · "),
+          ),
+          actions(
+            btn("Yhdistä", () =>
+              picker({ row, term: row.name, onPick: assign }),
+            ),
+            product &&
+              map.has(product.sokId) &&
+              btn("Lisää listalle", () => add(productRow(product)), "tint"),
+            manual && btn("Unohda", () => assign(null)),
+            !product && btn("Tuo tuotesivu", () => fromPage(row, refresh)),
+            !product &&
+              link(
+                "Hae S-kaupoista",
+                "https://www.s-kaupat.fi/hakutulokset?query=" +
+                  encodeURIComponent(row.ean || row.name),
+              ),
+          ),
+        ),
+      );
+    }
+    if (all.length > limit)
+      rows.append(
+        btn("Näytä lisää", () => {
+          limit += 40;
+          refresh();
+        }),
+      );
+  };
+  q.oninput = () => {
+    limit = 40;
+    refresh();
+  };
+  body.append(
+    summary,
+    q,
+    checkBox("Vain yhdistämättömät", true, (v) => {
+      unresolved = v;
+      refresh();
+    }),
+    note(
+      "Yleisimmät ensin. S-kaupan haku lähettää vain valitun hakusanan tai viivakoodin.",
+    ),
+    rows,
+  );
+  foot.append(btn("Tuo tuotesivu", () => fromPage(null, refresh)));
+  refresh();
+}
+function fromPage(row, refresh) {
+  choose(".html,.htm", async (file) => {
+    check(file.size <= 8000000);
+    const p = savedProduct(await file.text(), row?.ean);
+    const existing = c.products.find((a) => a.sokId === p.sokId);
+    check(
+      !existing?.ean || existing.ean === p.ean,
+      "Tuotetunnus ja viivakoodi ovat ristiriidassa.",
+    );
+    manualProduct({ ...existing, ...p }, existing, refresh);
+  });
+}
+
+function packOptions() {
+  const list = current(),
+    { body, close } = modal("Optimoi pakkaukset");
+  body.append(
+    note(
+      "Aterioiden saman tuotteen grammat ja millilitrat lasketaan yhteen. Valitse sallitut korvaavat pakkaukset. Vahvistus siirtää ostomäärän erillisiksi riveiksi tälle listalle.",
+    ),
+  );
+  for (const pool of pools(list, map)) {
+    const original = map.get(pool.id);
+    const items = new Map([[pool.id, original]]);
+    let strategy = "waste",
+      plan;
+    const options = stack(),
+      result = stack();
+    const alternatives = rank(index, pool.term, {
+      store: s.store,
+      recipe: true,
+      row: pool.rows[0],
+    }).filter((p) => net(p)?.unit === pool.unit);
+    function show() {
+      options.replaceChildren();
+      for (const [id, p] of items)
+        options.append(
+          split(
+            note(p.name + " · " + packLabel(p)),
+            tool("close", "Poista vaihtoehto", () => {
+              items.delete(id);
+              show();
+            }),
+          ),
+        );
+      const more = alternatives.filter((p) => !items.has(p.sokId)).slice(0, 5);
+      if (more.length)
+        options.append(
+          el(
+            "details",
+            "",
+            el("summary", "", "Ehdotetut vaihtoehdot"),
+            ...more.map((p) =>
+              btn("+ " + p.name + " · " + packLabel(p), () => {
+                items.set(p.sokId, p);
+                show();
+              }),
+            ),
+          ),
+        );
+      result.replaceChildren();
+      plan = optimize(pool, [...items.values()], strategy, s.store, [
+        ...Object.values(s.preferences),
+        ...(s.favorites || []),
+      ]);
+      if (!plan) {
+        result.append(
+          note(
+            "Ei sopivia pakkauksia. Hintavertailu vaatii myymälän ja hinnan.",
+          ),
+        );
+        return;
+      }
+      const selected = plan.packs.map(
+        (x) =>
+          x.count + " × " + items.get(x.id).name + " " + items.get(x.id).pack,
+      );
+      result.append(
+        bold(selected.join(" + ")),
+        note(
+          "Yli jää " +
+            fmt(plan.extra) +
+            " " +
+            pool.unit +
+            (Number.isFinite(plan.cents)
+              ? " · " + fmt(plan.cents / 100) + " €"
+              : " · hinta puuttuu"),
+        ),
+        btn(
+          "Käytä valintaa",
+          async () => {
+            check(plan.packs.every((x) => x.count <= 999));
+            for (const row of pool.rows) row.status = "omit";
+            for (const x of plan.packs)
+              list.items.push(productRow(map.get(x.id), x.count));
+            list.groups = list.groups.filter(
+              (g) =>
+                !g.parts.some((r) => pool.rows.includes(r)) ||
+                g.parts.some((r) => r.status !== "omit"),
+            );
+            close();
+            await changed("Pakkaukset päivitetty");
+          },
+          "primary",
+        ),
+      );
+    }
+    body.append(
+      div(
+        "box stack",
+        title(original.name),
+        bold("Tarve " + fmt(pool.amount) + " " + pool.unit),
+        options,
+        btn("Lisää pakkausvaihtoehto", () =>
+          picker({
+            row: pool.rows[0],
+            term: pool.term,
+            onPick: (p) => {
+              check(net(p)?.unit === pool.unit, "Valitse sama mittayksikkö.");
+              items.set(p.sokId, p);
+              show();
+            },
+          }),
+        ),
+        select(strategies, strategy, (v) => {
+          strategy = v;
+          show();
+        }),
+        result,
+      ),
+    );
+    show();
+  }
+}
+
+function mealPicture(g) {
+  if (!g.thumbnail) return g.icon;
+  const img = el("img");
+  img.src = g.thumbnail;
+  img.alt = "";
+  return img;
+}
+function mealMetrics(g) {
+  return summary({ groups: [g], items: [] }, map, s.store);
+}
+function metricsView(m, perServing) {
+  const divBy = perServing ? Math.max(1, m.servings) : 1;
+  const bits = [];
+  if (m.known)
+    bits.push(fmt(Math.round((10 * m.protein) / divBy) / 10) + " g proteiinia");
+  if (m.energy) bits.push(fmt(Math.round(m.kcal / divBy)) + " kcal");
+  const euros = (c) => fmt(Math.round(c) / 100) + " €";
+  return div(
+    "metrics",
+    bold(
+      m.known || m.energy
+        ? bits.join(" · ") + (perServing ? " / annos" : "")
+        : "Ravintoarvot puuttuvat",
+    ),
+    note(
+      [
+        (m.known || m.energy) && (m.known < m.foods || m.energy < m.foods)
+          ? "Osittaiset tiedot"
+          : "",
+        m.known || m.energy
+          ? "Proteiini " +
+            m.known +
+            "/" +
+            m.foods +
+            " · energia " +
+            m.energy +
+            "/" +
+            m.foods
+          : "",
+        m.pending ? m.pending + " tarkistettavaa" : "",
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    ),
+    note(
+      m.cents
+        ? (m.complete ? "Arvio " : "Tunnetut hinnat ") +
+            euros(m.cents) +
+            (perServing && m.complete
+              ? " · " + euros(m.cents / divBy) + " / annos"
+              : "")
+        : "Ei hintatietoja",
+    ),
+  );
+}
+function weekView() {
+  const days = monday(new Date(), weekOffset),
+    week = s.week || {};
+  const stamp = (d) =>
+    new Date(d + "T12:00:00").toLocaleDateString("fi-FI", {
+      day: "numeric",
+      month: "numeric",
+    });
+  const label = stamp(days[0]) + " – " + stamp(days[6]);
+  const move = (n) => {
+    weekOffset += n;
+    render();
+  };
+  const list = planList(week, days, s.pantry, "Viikko " + label),
+    metrics = summary(list, map, s.store);
+  const root = stack(
+    heading("Ruokasuunnitelma", "Viikko"),
+    split(
+      btn("Edellinen", () => move(-1)),
+      bold(label),
+      btn("Seuraava", () => move(1)),
+    ),
+  );
+  const daysView = stack();
+  for (const [i, day] of days.entries()) {
+    const box = div(
+      "box stack tight",
+      split(
+        title(
+          [
+            "Maanantai",
+            "Tiistai",
+            "Keskiviikko",
+            "Torstai",
+            "Perjantai",
+            "Lauantai",
+            "Sunnuntai",
+          ][i] +
+            " " +
+            stamp(day),
+        ),
+        btn("Ateria", () => schedule(day), "tint", "plus"),
+      ),
+    );
+    for (const [j, g] of (week[day] || []).entries())
+      box.append(
+        split(
+          tile(mealPicture(g), g.name, g.servings + " annosta", () =>
+            schedule(day, j),
+          ),
+          tool("close", "Poista ateria", () => {
+            week[day].splice(j, 1);
+            return changed();
+          }),
+        ),
+      );
+    daysView.append(box);
+  }
+  const create = btn(
+    "Luo viikon ostoslista",
+    async () => {
+      check(list.groups.length, "Valitse ensin ateria.");
+      s.lists.unshift(list);
+      s.current = 0;
+      tab = 0;
+      await changed("Viikko lisätty omaksi listaksi");
+    },
+    "primary full",
+    "cart",
+  );
+  create.disabled = !list.groups.length;
+  root.append(
+    div(
+      "layout",
+      daysView,
+      stack(
+        div(
+          "panel stack soft",
+          title(
+            list.groups.length + " ateriaa · " + metrics.servings + " annosta",
+          ),
+          metricsView(metrics, false),
+          note(
+            "Hinta-arvio yhdistää pakkaukset. Tarkista kotona olevien tuotteiden riittävyys.",
+          ),
+          create,
+        ),
+        btn("Kotivarasto", pantry),
+      ),
+    ),
+  );
+  return root;
+}
+function schedule(day, idx) {
+  const old = s.week?.[day]?.[idx];
+  const { body, close } = modal("Valitse ateria");
+  const ready = s.templates.filter((g) => !g.draft);
+  if (old) ready.unshift(old);
+  if (!ready.length) {
+    body.append(
+      note("Tallenna ensin ateria Ateriat-välilehdellä."),
+      btn("Ateriat", () => {
+        close();
+        tab = 1;
+        render();
+      }),
+    );
+    return;
+  }
+  for (const g of ready) {
+    let servings = g.servings;
+    body.append(
+      div(
+        "box stack tight",
+        bold(g.name),
+        split(
+          note("Annosta"),
+          step(servings, (n) => (servings = n), "Annosta"),
+        ),
+        note("Käsin asetetut pakkaukset pyöristetään ylöspäin."),
+        btn(
+          "Valitse",
+          () => {
+            const copy = mealCopy(g, servings);
+            s.week ||= {};
+            s.week[day] ||= [];
+            if (old) s.week[day][idx] = copy;
+            else s.week[day].push(copy);
+            close();
+            return changed();
+          },
+          "tint",
+        ),
+      ),
+    );
+  }
+}
+
+function pantry() {
+  const { body, foot, close } = modal("Kotivarasto");
+  s.pantry ||= [];
+  function show() {
+    body.replaceChildren(
+      note(
+        "Aseta nykyinen ja tavoiteltu pakkausmäärä. Valinta Kotona jättää tuotteen pois uusilta viikkolistoilta, kun sitä on varastossa.",
+      ),
+    );
+    for (const p of s.pantry) {
+      const have = input(p.have, "Varastossa", "number");
+      have.min = 0;
+      have.max = 999;
+      have.onchange = run(async () => {
+        check(
+          Number.isInteger(+have.value) &&
+            +have.value >= 0 &&
+            +have.value <= 999,
+          "Tarkista määrä",
+        );
+        p.have = +have.value;
+        await changed();
+      });
+      body.append(
+        div(
+          "box stack tight",
+          split(
+            bold(map.get(p.id)?.name || "Puuttuva tuote " + p.id),
+            tool("close", "Poista varastosta", async () => {
+              s.pantry.splice(s.pantry.indexOf(p), 1);
+              show();
+              await changed();
+            }),
+          ),
+          split(
+            field("Varastossa", have),
+            field(
+              "Tavoite",
+              step(p.target, (n) => {
+                p.target = n;
+                return changed();
+              }),
+            ),
+          ),
+          checkBox("Kotona", p.home, (v) => {
+            p.home = v;
+            return changed();
+          }),
+        ),
+      );
+    }
+  }
+  foot.append(
+    btn("Lisää tuote", () =>
+      picker({
+        onPick: async (p) => {
+          if (!s.pantry.some((r) => r.id === p.sokId))
+            s.pantry.push({ id: p.sokId, have: 0, target: 1, home: true });
+          show();
+          await changed();
+        },
+      }),
+    ),
+    btn(
+      "Täydennä listalle",
+      async () => {
+        const l = current(),
+          cart = totals(l, map);
+        let n = 0;
+        for (const p of s.pantry) {
+          const missing =
+            p.target -
+            p.have -
+            (cart.lines.find((v) => v.id === p.id)?.count || 0);
+          if (missing > 0 && map.has(p.id)) {
+            l.items.push(productRow(map.get(p.id), missing));
+            n++;
+          }
+        }
+        close();
+        tab = 0;
+        await changed(n + " täydennystä");
+      },
+      "primary",
+    ),
+  );
+  show();
+}
+
+async function syncRoom(force = false) {
+  if (
+    !shared ||
+    !linked ||
+    syncing ||
+    unsaved ||
+    (!force && document.querySelector("dialog[open]"))
+  )
+    return;
+  syncing = true;
+  const session = shared;
+  const before = packList(linked),
+    previousRevision = session.revision,
+    oldStatus = syncStatus;
+  try {
+    if (before !== session.base) {
+      try {
+        const sent = await exchange(session, "PUT", linked);
+        session.revision = sent.revision;
+        session.base = before;
+      } catch (e) {
+        if (e.status !== 409) throw e;
+      }
+    }
+    if (before !== session.base || before === packList(linked)) {
+      const other = await exchange(session, "GET");
+      if (other) {
+        if (!force && document.querySelector("dialog[open]")) return;
+        if (
+          packList(linked) !== session.base &&
+          packList(linked) !== packList(other.list)
+        ) {
+          const saved = clone(linked);
+          saved.title = "Oma kopio · " + saved.title.slice(0, 200);
+          s.lists.push(saved);
+          flash(
+            "Samanaikaiset muutokset. Omat muutokset tallennettiin erilliseen listaan.",
+          );
+        }
+        Object.assign(linked, other.list);
+        session.revision = other.revision;
+        session.base = packList(linked);
+        undoRemoval = null;
+      }
+    }
+    syncStatus =
+      session.base === packList(linked) ? "Ajan tasalla" : "Odottaa lähetystä";
+  } catch (e) {
+    syncStatus =
+      e.status === 404
+        ? "Jako päättynyt"
+        : e.status === 413
+          ? "Liian suuri"
+          : "Odottaa yhteyttä";
+    if (force) flash(e.message);
+  } finally {
+    if (shared === session && session.revision !== previousRevision)
+      await save();
+    syncing = false;
+    if (
+      (oldStatus !== syncStatus || previousRevision !== session.revision) &&
+      !document.querySelector("dialog[open]") &&
+      document.activeElement?.tagName !== "INPUT"
+    )
+      render();
+  }
+}
+async function sendList() {
+  const file = new File([packList(current())], "Ostoslista.ostoslist", {
+    type: "application/octet-stream",
+  });
+  if (navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: "Ostoslista" });
+      return;
+    } catch (e) {
+      if (e.name === "AbortError") return;
+    }
+  }
+  saveBlob(file, file.name);
+}
+function shareDialog(invite = "") {
+  const { body, foot, close } = modal("Jaa lista");
+  body.append(
+    title("Kopio listasta"),
+    note(
+      "Tiedosto sisältää tuotteet, määrät ja listan ryhmät. Kopio ei päivity automaattisesti.",
+    ),
+    actions(
+      btn("Jaa tai lataa", sendList, "tint"),
+      btn("Tuo lista", () =>
+        choose(".ostoslist,.json", async (f) => {
+          check(f.size <= 1000000);
+          const list = unpackList(await f.text());
+          if (!confirm("Tuo omaksi listaksi · " + list.title + "?")) return;
+          s.lists.unshift(list);
+          s.current = 0;
+          tab = 0;
+          close();
+          await changed();
+        }),
+      ),
+    ),
+  );
+  if (location.origin !== "https://n1ghtime.github.io") {
+    body.append(
+      note("Yhteiskäyttö toimii verkkoversiossa."),
+      link("Avaa verkkoversio", "https://n1ghtime.github.io/Ostoslista/"),
+    );
+    return;
+  }
+  body.append(
+    title("Yhteinen ostoslista"),
+    note(
+      "Kutsulinkin saaneet voivat lukea ja muokata listaa. Pidä linkki yksityisenä. Tiedot salataan tässä selaimessa ja poistetaan palvelusta 30 päivän kuluttua viimeisestä muutoksesta. Voit liittää yhden listan kerrallaan.",
+    ),
+    note(
+      "Jaossa ovat listan nimi, rivit ja ryhmät. Tuoteluettelo, kuvat, linkit ja ostohistoria jäävät laitteelle. Samanaikaiset muutokset säilytetään erillisenä kopiona.",
+    ),
+  );
+  if (shared) {
+    const url = invitation(shared.key),
+      fieldUrl = input(url, "Kutsulinkki");
+    fieldUrl.readOnly = true;
+    body.append(
+      bold(linked.title),
+      note(syncStatus),
+      fieldUrl,
+      actions(
+        btn("Kopioi kutsu", async () => {
+          await navigator.clipboard.writeText(url);
+          flash("Linkki kopioitu");
+        }),
+        navigator.share &&
+          btn("Lähetä kutsu", () =>
+            navigator.share({ url, title: "Ostoslista" }),
+          ),
+        btn("Päivitä nyt", async () => {
+          await syncRoom(true);
+          close();
+          render();
+        }),
+      ),
+    );
+    if (invite && invite !== url)
+      body.append(
+        warning("Irrota nykyinen lista ennen liittymistä toiseen."),
+        note("Säilytä saamasi kutsulinkki."),
+      );
+    const disconnect = async (remove) => {
+      check(!syncing, "Odota synkronoinnin päättymistä.");
+      if (
+        !confirm(
+          remove
+            ? "Poista yhteinen lista palvelusta kaikilta? Laitteille jäävät omat kopiot."
+            : shared.owner
+              ? "Jos irrotat tämän laitteen, et voi enää poistaa palvelinkopiota. Jatketaanko?"
+              : "Lopeta yhteiskäyttö tällä laitteella?",
+        )
+      )
+        return;
+      if (remove) await exchange(shared, "DELETE");
+      shared = linked = null;
+      syncStatus = "";
+      close();
+      await changed();
+    };
+    foot.append(btn("Irrota tästä laitteesta", () => disconnect(false)));
+    if (shared.owner)
+      foot.append(btn("Lopeta jako", () => disconnect(true), "danger"));
+  } else {
+    const url = input(invite, "Liitä kutsulinkki", "url");
+    async function connect(join) {
+      if (syncing) return;
+      const session = {
+        key: join ? inviteKey(url.value) : secret(),
+        revision: 0,
+      };
+      if (!join) {
+        if (!confirm("Jaa vain nykyinen lista · " + current().title + "?"))
+          return;
+        session.owner = secret();
+      }
+      const local = current(),
+        initialText = packList(local);
+      syncing = true;
+      try {
+        const res = await exchange(session, join ? "GET" : "PUT", local);
+        if (join) {
+          s.lists.unshift(res.list);
+          s.current = 0;
+          tab = 0;
+        }
+        linked = join ? res.list : local;
+        shared = {
+          ...session,
+          base: join ? packList(linked) : initialText,
+          revision: res.revision,
+        };
+        syncStatus = "Ajan tasalla";
+        close();
+        await changed();
+        if (!join) shareDialog();
+      } finally {
+        syncing = false;
+      }
+    }
+    body.append(
+      url,
+      btn("Liity listalle", () => connect(true), invite ? "primary" : "tint"),
+      btn("Aloita jako", () => connect(false), invite ? "" : "primary"),
+    );
+  }
+}

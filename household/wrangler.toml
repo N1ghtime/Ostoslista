@@ -1,0 +1,21 @@
+name = "ostoslista-koti"
+main = "worker.mjs"
+compatibility_date = "2026-03-01"
+workers_dev = true
+preview_urls = false
+
+[observability]
+enabled = false
+
+[[durable_objects.bindings]]
+name = "LISTS"
+class_name = "Household"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Household"]
+
+[[ratelimits]]
+name = "LIMIT"
+namespace_id = "7354130"
+simple = { limit = 60, period = 60 }
