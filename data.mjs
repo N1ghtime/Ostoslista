@@ -261,6 +261,13 @@ export function validate(state) {
     check(!r.choices || (Array.isArray(r.choices) && r.choices.every(label)));
   }
   function group(g) {
+    if (g.thumbnail)
+      check(
+        typeof g.thumbnail === "string" &&
+          g.thumbnail.length < 131072 &&
+          /^data:image\/jpeg;base64,[a-zA-Z0-9+/=]+$/.test(g.thumbnail),
+      );
+    if (g.minutes != null) check(integer(g.minutes) && g.minutes <= 10080);
     check(
       label(g.name) &&
         label(g.icon) &&
@@ -274,6 +281,40 @@ export function validate(state) {
     g.parts.forEach(row);
   }
   state.templates.forEach(group);
+  if (state.week)
+    for (const [date, meals] of Object.entries(state.week)) {
+      check(/^\d{4}-\d{2}-\d{2}$/.test(date) && Array.isArray(meals));
+      meals.forEach(group);
+    }
+  if (state.pantry)
+    check(
+      Array.isArray(state.pantry) &&
+        state.pantry.every(
+          (p) =>
+            id(p.id) &&
+            Number.isInteger(p.have) &&
+            p.have >= 0 &&
+            p.have <= 999 &&
+            qty(p.target) &&
+            typeof p.home === "boolean",
+        ),
+    );
+  if (state.favorites)
+    check(Array.isArray(state.favorites) && state.favorites.every(id));
+  if (state.diet)
+    check(
+      Array.isArray(state.diet) &&
+        state.diet.every((k) => ["L", "V", "M", "G"].includes(k)),
+    );
+  if (state.recent)
+    check(Array.isArray(state.recent) && state.recent.every(label));
+  if (state.links)
+    check(
+      !Array.isArray(state.links) &&
+        typeof state.links === "object" &&
+        Object.values(state.links).every(id),
+    );
+  if (state.theme) check(["auto", "dark", "light"].includes(state.theme));
   for (const l of state.lists) {
     check(label(l.title));
     l.groups.forEach(group);
@@ -443,7 +484,27 @@ export function merge(local, incoming, mode) {
     s.templates = [...m.values()];
     if (prefer || !s.store) s.store = incoming.store;
     if (prefer) s.packs = incoming.packs;
-    s.history.push(...incoming.history);
+    const combine = (a, b, key) => [
+      ...new Map(
+        (prefer
+          ? [...(a || []), ...(b || [])]
+          : [...(b || []), ...(a || [])]
+        ).map((x) => [key(x), x]),
+      ).values(),
+    ];
+    s.history = combine(
+      local.history,
+      incoming.history,
+      (x) => x.ean || lower(x.name),
+    );
+    s.pantry = combine(local.pantry, incoming.pantry, (x) => x.id);
+    for (const k of ["week", "links"])
+      s[k] = prefer
+        ? { ...local[k], ...incoming[k] }
+        : { ...incoming[k], ...local[k] };
+    for (const k of ["favorites", "diet", "recent"])
+      s[k] = [...new Set([...(local[k] || []), ...(incoming[k] || [])])];
+    if (prefer && incoming.theme) s.theme = incoming.theme;
     s.lists.push(...incoming.lists.slice(incoming.withoutLists ? 1 : 0));
   } else if (incoming.withoutLists) {
     s.lists = [...local.lists, ...incoming.lists.slice(1)];

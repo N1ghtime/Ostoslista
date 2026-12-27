@@ -114,7 +114,19 @@ export function measure(n, u) {
   };
 }
 export function ingredient(raw, section = "") {
-  let s = normalize(raw),
+  const optional =
+    /\b(?:halutessasi|haluttaessa|tarvittaessa|valinnainen|maun mukaan|koristeluun)\b/i.test(
+      raw + " " + section,
+    );
+  let s = normalize(
+      raw
+        .replace(/^\s*[-•·]\s*/, "")
+        .replace(
+          /\(?(?:halutessasi|haluttaessa|tarvittaessa|valinnainen|maun mukaan)\)?/gi,
+          "",
+        )
+        .trim(),
+    ),
     m = s.match(amount),
     n = numeric(m?.[1]),
     hi = numeric(m?.[2]),
@@ -152,25 +164,30 @@ export function ingredient(raw, section = "") {
     hi,
     unit,
     conditional,
+    optional,
     decision:
       conditional ||
       !!hi ||
       choices.length > 1 ||
       !n ||
       /(\+|\btai\b)/i.test(rest),
-    status: "buy",
+    status: optional ? "omit" : "buy",
     id: null,
     count: 1,
   };
 }
 export function readLines(input) {
   if (!input.trim() || input.length > 60000) throw Error("Tarkista ainesosat.");
+  const heading = input.match(
+    /^(?:ainekset|ainesosat|raaka-aineet)\s*:?\s*$/im,
+  );
+  if (heading) input = input.slice(heading.index + heading[0].length);
   let section = "",
     pending = "",
     rows = [];
   for (let line of input.split(/\r?\n/).map(spaces).filter(Boolean)) {
     if (
-      /^(ohje(et)?|valmistus(ohje)?|ajastimet|lisää ainekset ostoskoriin|ravintosisältö|kommentit)\b/i.test(
+      /^(ohje(et)?|valmistus(ohje(et)?)?|työvaiheet|valmistaminen|ohjeet|ajastimet|lisää ainekset ostoskoriin|ravintosisältö|kommentit)\b/i.test(
         line,
       )
     )
@@ -286,6 +303,14 @@ export function extract(html, url = "") {
         (m) => plain(m[2]) + (m[1].startsWith("h") ? ":" : ""),
       );
     }
+  }
+  if (!lines.length) {
+    lines = Array.from(
+      html.matchAll(
+        /<([a-z0-9]+)\b[^>]*itemprop=["']recipeIngredient["'][^>]*>([\s\S]*?)<\/\1>/gi,
+      ),
+      (m) => plain(m[2]),
+    ).filter(Boolean);
   }
   if (!lines.length || lines.length > 200)
     throw Error("Ainesosia ei löytynyt. Liitä ainekset.");

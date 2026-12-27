@@ -1,5 +1,7 @@
 import {
   modal,
+  el,
+  split,
   note,
   btn,
   checkBox,
@@ -40,10 +42,18 @@ export async function installOcr() {
   }
   foot.append(btn("Sulje", close));
 }
-export async function recognize(file, s, index, map, done) {
+export async function recognize(file, s, index, map, done, pick) {
   const { body, foot, close, d } = modal("Tarkista tunnistus");
   const p = note("Luetaan kuvaa…");
   body.append(p);
+  const src = URL.createObjectURL(file),
+    image = el("img", "scan-preview");
+  image.src = src;
+  image.alt = "Alkuperäinen ostoslista";
+  d.addEventListener("close", () => URL.revokeObjectURL(src), { once: true });
+  body.prepend(
+    el("details", "", el("summary", "", "Näytä alkuperäinen kuva"), image),
+  );
   const worker = new Worker("./ocr.mjs", { type: "module" });
   d.addEventListener("close", () => worker.terminate());
   worker.onerror = () => {
@@ -62,16 +72,33 @@ export async function recognize(file, s, index, map, done) {
     }
     p.textContent =
       data.out.length + " ehdotusta · " + (data.ms / 1000).toFixed(1) + " s";
-    const entries = [];
+    const entries = [],
+      checks = [];
+    body.append(
+      split(
+        btn("Valitse kaikki", () => checks.forEach((i) => (i.checked = true))),
+        btn("Poista valinnat", () =>
+          checks.forEach((i) => (i.checked = false)),
+        ),
+      ),
+    );
     for (const r of data.out) {
       const key = lower(r.raw),
         name = input(s.spellings[key] || r.name, "Tuote tai ryhmä");
-      let selected = r.selected,
-        learn = false;
+      let learn = false,
+        picked;
+      const box = checkBox(r.raw, r.selected, () => {}),
+        toggle = box.querySelector("input");
+      checks.push(toggle);
+      name.oninput = () => {
+        picked = null;
+        toggle.checked = true;
+      };
       entries.push(() => {
-        if (!selected || !name.value.trim()) return null;
+        if (!toggle.checked || !name.value.trim()) return null;
         const term = name.value.trim();
         if (learn) s.spellings[key] = term;
+        if (picked) return productRow(picked, r.count);
         const group = s.templates.find(
           (g) => !g.draft && lower(g.name) === lower(term),
         );
@@ -91,12 +118,30 @@ export async function recognize(file, s, index, map, done) {
       body.append(
         div(
           "box stack tight",
-          checkBox(r.raw, selected, (v) => (selected = v)),
+          split(
+            box,
+            el("small", "badge", r.selected ? "Tunnistettu" : "Tarkista"),
+          ),
           div(
             "line",
             name,
             step(r.count, (n) => (r.count = n)),
           ),
+          pick &&
+            btn(
+              "Valitse luettelosta",
+              () =>
+                pick({
+                  row: { term: name.value },
+                  term: name.value,
+                  onPick: (product) => {
+                    picked = product;
+                    name.value = product.name;
+                    toggle.checked = true;
+                  },
+                }),
+              "tint",
+            ),
           checkBox("Muista kirjoitusasu", false, (v) => (learn = v)),
         ),
       );
