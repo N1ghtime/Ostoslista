@@ -48,6 +48,8 @@ import {
   required,
   purchase,
   totals,
+  reviewSources,
+  updateReviewed,
   nutrition,
   basket,
 } from "./shop.mjs";
@@ -75,7 +77,6 @@ let db,
   map,
   index,
   tab = 0,
-  searchTerm = "",
   update,
   unsaved = false;
 const current = () => s.lists[s.current],
@@ -114,7 +115,13 @@ async function start() {
     reindex();
     render();
     if ("serviceWorker" in navigator) {
-      const reg = await navigator.serviceWorker.register("./sw.js");
+      const reg = await navigator.serviceWorker
+        .register("./sw.js")
+        .catch(() => null);
+      if (!reg) {
+        flash("Offline-käyttö ei ole käytettävissä tässä selaimessa.");
+        return;
+      }
       const pending = () => {
         if (reg.waiting && navigator.serviceWorker.controller) {
           update = reg.waiting;
@@ -197,11 +204,38 @@ function packLabel(p) {
     .filter(Boolean)
     .join(" · ");
 }
+function productSearch(term) {
+  // Use one clear button on every browser, including WebKit and Android.
+  const q = input(term, pickerLabel);
+  q.inputMode = "search";
+  q.setAttribute("role", "searchbox");
+  return q;
+}
 function picker({ term = "", row, onPick, multi = false }) {
   const { d, body, close, foot } = modal(
     row ? "Vaihda tuote" : "Lisää tuotteita",
   );
-  const q = input(term, pickerLabel, "search"),
+  d.classList.add("picker");
+  const viewport = window.visualViewport;
+  if (viewport) {
+    // Some mobile keyboards shrink only the visual viewport.
+    const fit = () => {
+      d.style.setProperty("--visible", viewport.height + "px");
+      d.style.setProperty("--offset", viewport.offsetTop + "px");
+    };
+    fit();
+    viewport.addEventListener("resize", fit);
+    viewport.addEventListener("scroll", fit);
+    d.addEventListener(
+      "close",
+      () => {
+        viewport.removeEventListener("resize", fit);
+        viewport.removeEventListener("scroll", fit);
+      },
+      { once: true },
+    );
+  }
+  const q = productSearch(term),
     results = div("results"),
     filter = { claims: [] };
   let initial = !!row,
@@ -252,7 +286,7 @@ function picker({ term = "", row, onPick, multi = false }) {
     ),
   );
   const bar = div(
-    "sticky stack tight",
+    "picker-tools stack tight",
     div(
       "search",
       icon("search"),
@@ -314,17 +348,21 @@ function picker({ term = "", row, onPick, multi = false }) {
       const chooseRow = () => {
         if (!multi) return pick(1);
         let n = 1,
-          x;
+          start;
         const controls = split(
           btn("Peru", refresh, "danger"),
           step(n, (v) => (n = v)),
           btn("Lisää", () => pick(n), "primary"),
         );
         box.append(controls);
-        box.ontouchstart = (e) => (x = e.touches[0].clientX);
+        box.ontouchstart = (e) => (start = e.touches[0]);
+        box.ontouchcancel = () => (start = null);
         box.ontouchend = run((e) => {
-          let dx = e.changedTouches[0].clientX - x;
-          if (Math.abs(dx) > 85) {
+          if (!start) return;
+          const dx = e.changedTouches[0].clientX - start.clientX;
+          const dy = e.changedTouches[0].clientY - start.clientY;
+          start = null;
+          if (Math.abs(dx) > 85 && Math.abs(dx) > 1.5 * Math.abs(dy)) {
             e.preventDefault();
             return dx > 0 ? pick(n) : refresh();
           }
@@ -353,7 +391,7 @@ function picker({ term = "", row, onPick, multi = false }) {
   q.oninput = () => {
     initial = false;
     limit = 40;
-    d.scrollTop = 0;
+    results.scrollTop = 0;
     refresh();
   };
   refresh();
@@ -367,7 +405,7 @@ function add(r) {
   return changed();
 }
 function search() {
-  const q = input(searchTerm, pickerLabel, "search");
+  const q = productSearch("");
   q.onclick = () =>
     picker({
       term: q.value,
@@ -500,7 +538,7 @@ function shopping() {
             icon("plus"),
           ),
         ),
-      btn("Luo reseptilinkistä", importRecipe, "", "link"),
+      btn("Tuo resepti linkistä", importRecipe, "", "link"),
       btn(
         "Kaikki ryhmät",
         () => {
@@ -554,55 +592,137 @@ function manageLists() {
   );
 }
 async function preview() {
-  const { body, foot, close } = modal("Tarkista ostokset"),
-    cart = totals(current(), map);
-  if (cart.pending.length)
-    body.append(
-      warning(
-        "Valitse puuttuvat tuotteet ja vahvista määrät. Koko lista säilyy tässä.",
-      ),
-    );
-  for (const r of cart.pending) {
-    const g = current().groups.find((g) => g.parts.includes(r));
-    body.append(
-      tile("?", r.raw, g?.name || "Valitse tuote", () => {
-        close();
-        if (g) edit(g, "copy", current().groups.indexOf(g));
-        else
-          picker({
-            row: r,
-            term: r.term,
-            onPick: (p) => {
-              Object.assign(r, productRow(p, r.count));
-              return changed();
+  const { body, foot, close } = modal("Tarkista ostokset");
+  const list = current();
+  async function refresh() {
+    const cart = totals(list, map);
+    body.replaceChildren();
+    foot.replaceChildren();
+    if (cart.pending.length)
+      body.append(warning("Valitse puuttuvat tuotteet ja vahvista määrät."));
+    for (const r of cart.pending) {
+      const group = list.groups.find((g) => g.parts.includes(r));
+      body.append(
+        split(
+          div("grow", bold(r.raw), note(group?.name || "Valitse tuote")),
+          btn(
+            "Muokkaa",
+            () => {
+              if (!group) return editLine([{ row: r, group: null }], r.count);
+              close();
+              edit(group, "copy", list.groups.indexOf(group));
             },
-          });
-      }),
-    );
-  }
-  for (const v of cart.lines)
-    body.append(
-      split(
-        checkBox(v.count + " × " + v.name, false, () => {}),
-        link(
-          "Hae",
-          "https://www.s-kaupat.fi/hakutulokset?query=" +
-            encodeURIComponent(v.name),
+            "tint",
+          ),
         ),
+      );
+    }
+    for (const v of cart.lines) {
+      body.append(
+        split(
+          div("grow", bold(v.name), note(v.count + " kpl")),
+          btn(
+            "Muokkaa",
+            () => editLine(reviewSources(list, map, v.id), v.count),
+            "tint",
+          ),
+        ),
+      );
+    }
+    if (!cart.lines.length && !cart.pending.length)
+      body.append(note("Ei ostettavia tuotteita."));
+    if (cart.lines.length && !cart.pending.length) {
+      try {
+        foot.append(
+          link(
+            "Avaa S-kaupassa",
+            await basket(cart, map),
+            "button primary full",
+          ),
+        );
+      } catch (e) {
+        foot.append(warning(e.message));
+      }
+    }
+  }
+  function editLine(sources, originalCount) {
+    const editor = modal("Muokkaa tuotetta");
+    const { row, group } = sources[0];
+    const original = map.get(row.id);
+    let product = original,
+      count = originalCount;
+    const info = stack(),
+      details = stack();
+    function show() {
+      info.replaceChildren(
+        bold(product?.name || row.term),
+        note(product ? packLabel(product) : "Valitse tuote"),
+      );
+      details.replaceChildren();
+      if (sources.length > 1 || (group && count % group.batches))
+        details.append(
+          note(
+            "Muutos siirtää kokonaismäärän omaksi ostoslistan riviksi. Ryhmien alkuperäiset rivit jäävät pois ostoksista.",
+          ),
+        );
+      else if (group)
+        details.append(
+          note("Muutos koskee vain listalla olevaa ryhmää " + group.name + "."),
+        );
+    }
+    async function apply(remove) {
+      if (!remove) check(product, "Valitse tuote.");
+      if (
+        remove ||
+        product !== original ||
+        count !== originalCount ||
+        !row.confirmed
+      ) {
+        updateReviewed(list, sources, remove ? null : product, count);
+        await changed();
+      }
+      editor.close();
+      await refresh();
+    }
+    editor.body.append(
+      info,
+      btn(
+        product ? "Vaihda tuote" : "Valitse tuote",
+        () =>
+          picker({
+            term: product?.name || row.term,
+            row,
+            onPick: (p) => {
+              product = p;
+              show();
+            },
+          }),
+        "",
+        "search",
       ),
+      split(
+        note("Määrä yhteensä"),
+        step(count, (n) => {
+          count = n;
+          show();
+        }),
+      ),
+      details,
     );
-  if (!cart.lines.length && !cart.pending.length)
-    body.append(note("Ei ostettavia tuotteita."));
-  if (cart.lines.length && !cart.pending.length)
-    foot.append(
-      link("Avaa S-kaupassa", await basket(cart, map), "button primary full"),
+    editor.foot.append(
+      btn("Poista", () => apply(true), "danger"),
+      btn("Peruuta", editor.close, "plain"),
+      btn("Tallenna", () => apply(false), "primary grow"),
     );
+    show();
+  }
+  await refresh();
 }
 function groups() {
   const area = stack(
     heading("Ruokalista", "Omat ryhmät"),
     actions(
-      btn("Luo reseptilinkistä", importRecipe, "primary", "link"),
+      btn("Tuo resepti linkistä", importRecipe, "primary", "link"),
       btn("Uusi ryhmä", () => edit(), "", "plus"),
     ),
   );
@@ -650,7 +770,11 @@ function addCopy(g) {
   return changed("Lisätty listalle · " + g.name);
 }
 function importRecipe() {
-  const { body, foot, close } = modal("Luo reseptilinkistä");
+  const { body, foot, close, d } = modal("Tuo resepti linkistä");
+  const onlineReader = location.origin === "https://n1ghtime.github.io";
+  const endpoint = onlineReader
+    ? "https://ostoslista-reseptit.ostoslista-web.workers.dev/recipe"
+    : "./recipe";
   const url = input("", "https://…", "url"),
     name = input("", "Reseptin nimi"),
     portion = input("", "Alkuperäinen annosmäärä", "number"),
@@ -672,7 +796,7 @@ function importRecipe() {
     return u;
   };
   const get = btn(
-    location.hostname.endsWith("github.io") ? "Avaa linkki" : "Tuo resepti",
+    "Tuo resepti",
     async () => {
       const u = open();
 
@@ -686,19 +810,11 @@ function importRecipe() {
         close();
         return edit(s.templates[old], "template", old);
       }
-      if (location.hostname.endsWith("github.io")) {
-        status.replaceChildren(
-          warning(
-            "Tämä verkkoversio ei sisällä lukupalvelua. Avaa resepti ja liitä ainekset tai tuo tallennettu HTML-sivu.",
-          ),
-          link("Avaa resepti", u),
-        );
-        return;
-      }
+      const before = [name.value, portion.value, text.value];
       get.disabled = true;
       status.replaceChildren(note("Haetaan aineksia…"));
       try {
-        const res = await fetch("./recipe", {
+        const res = await fetch(endpoint, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ url: u }),
@@ -706,8 +822,25 @@ function importRecipe() {
           credentials: "omit",
           redirect: "error",
         });
+        if (res.status === 429) {
+          status.replaceChildren(
+            warning("Liian monta hakua. Yritä minuutin kuluttua uudelleen."),
+          );
+          return;
+        }
         if (!res.ok) throw Error();
-        fill(await res.json());
+        const data = await res.json();
+        if (!d.open || u !== url.value) return;
+        if (before.some((v, i) => v !== [name, portion, text][i].value)) {
+          status.replaceChildren(
+            note(
+              "Säilytettiin omat muutoksesi. Voit hakea reseptin uudelleen.",
+            ),
+          );
+          return;
+        }
+        readLines(data.text);
+        fill(data);
       } catch {
         status.replaceChildren(
           warning(
@@ -723,9 +856,9 @@ function importRecipe() {
   );
   body.append(
     note(
-      location.hostname.endsWith("github.io")
-        ? "Liitä ainekset tai tuo .resepti- tai HTML-tiedosto. Linkki avaa alkuperäisen reseptin."
-        : "Liitä linkki tai pelkät ainekset. Linkkihaku lähettää vain reseptiosoitteen lukupalveluun.",
+      onlineReader
+        ? "Liitä linkki ja valitse Tuo resepti. Vain reseptiosoite lähetetään Cloudflaren kautta luettavaksi."
+        : "Liitä linkki tai pelkät ainekset. Linkki avataan tämän laitteen lukupalvelussa.",
     ),
     field("Reseptilinkki", url),
     actions(
@@ -754,7 +887,7 @@ function importRecipe() {
       "",
       el("summary", "", "Reseptisivut ja yksityisyys"),
       note(
-        "Linkkihaku vaatii lukupalvelun. Sivusto voi estää haun. Aineslistan liittäminen toimii myös ilman verkkoyhteyttä.",
+        "Osoitteesta poistetaan seurantaparametrit. Sivusto voi estää haun. Aineslistan liittäminen toimii myös ilman verkkoyhteyttä.",
       ),
       note(Object.keys(sites).join(" · ")),
     ),
