@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { inflateRawSync } from "node:zlib";
+import { handleRecipe } from "../reader/worker.mjs";
 import {
   readLines,
   ingredient,
@@ -15,6 +16,8 @@ import {
   productRow,
   suggest,
   totals,
+  reviewSources,
+  updateReviewed,
   nutrition,
   basket,
   required,
@@ -45,6 +48,88 @@ const index = indexProducts([
   { name: "Makaroni", pack: "400 g", sokId: "3" },
 ]);
 const map = new Map([[milk.sokId, milk]]);
+test("Reader limits origin, path, redirects, request size and output fields", async () => {
+  const origin = "https://n1ghtime.github.io";
+  const env = { RECIPE_LIMIT: { limit: async () => ({ success: true }) } };
+  const url = "https://www.valio.fi/reseptit/testi/";
+  const req = (body, site = origin, method = "POST") =>
+    new Request("https://example.test/recipe", {
+      method,
+      headers: { Origin: site, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  let hits = 0;
+  const load = async (target, options) => {
+    hits++;
+    assert.equal(target, url);
+    assert.equal(options.redirect, "manual");
+    assert.equal(options.headers.Cookie, undefined);
+    return new Response(
+      '<script type="application/ld+json">{"@type":"Recipe","name":"Testi","recipeIngredient":["1 l maitoa"],"description":"ignored"}</script>',
+      { headers: { "Content-Type": "text/html" } },
+    );
+  };
+  for (const [request, status] of [
+    [req(undefined, origin, "OPTIONS"), 204],
+    [req({ url }, "https://example.test"), 403],
+    [req({ url: "https://example.test/reseptit/ruoka" }), 400],
+    [req({ url, other: "extra" }), 400],
+    [req({ url: url + "a".repeat(2200) }), 400],
+  ])
+    assert.equal((await handleRecipe(request, env, load)).status, status);
+  assert.equal(hits, 0);
+  const res = await handleRecipe(
+    req({ url: url + "?ref=test#section" }),
+    env,
+    load,
+  );
+  assert.equal(res.headers.get("Access-Control-Allow-Origin"), origin);
+  assert.deepEqual(await res.json(), {
+    name: "Testi",
+    yieldText: "",
+    text: "1 l maitoa",
+  });
+  assert.equal(
+    (await handleRecipe(req({ url }), env, async () => Response.redirect(url)))
+      .status,
+    422,
+  );
+  assert.equal(
+    (
+      await handleRecipe(
+        req({ url }),
+        { RECIPE_LIMIT: { limit: async () => ({ success: false }) } },
+        load,
+      )
+    ).status,
+    429,
+  );
+  assert.equal(hits, 1);
+});
+test("Review edits only the contributors, keeping pantry, pending and template rows", () => {
+  const template = { batches: 2, parts: [productRow(milk)] };
+  const list = { items: [], groups: [structuredClone(template)] };
+  const sources = () => reviewSources(list, map, milk.sokId);
+  updateReviewed(list, sources(), milk, 4);
+  assert.equal(totals(list, map).lines[0].count, 4);
+  assert.equal(template.parts[0].count, 1);
+  list.items.push(productRow(milk));
+  list.groups[0].parts.push(
+    { ...productRow(milk), status: "home" },
+    { ...productRow(milk), confirmed: false },
+  );
+  assert.equal(sources().length, 2);
+  updateReviewed(list, sources(), milk, 3);
+  assert.equal(totals(list, map).lines[0].count, 3);
+  assert.equal(totals(list, map).pending.length, 1);
+  assert.equal(list.groups[0].parts[1].status, "home");
+  updateReviewed(list, sources(), null);
+  assert.equal(totals(list, map).lines.length, 0);
+  const copy = { items: [], groups: [structuredClone(template)] };
+  updateReviewed(copy, reviewSources(copy, map, milk.sokId), null);
+  assert.equal(copy.groups.length, 0);
+  assert.equal(template.parts[0].status, "buy");
+});
 test("Recipe object, graph and entities across registered hosts", () => {
   for (const [host, path] of Object.entries(sites)) {
     const url = recipeURL("https://" + host + "/" + path + "test?ref=discard");

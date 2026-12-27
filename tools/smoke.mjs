@@ -31,7 +31,7 @@ try {
     await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
     await page.reload();
     await press("Omat ryhmät");
-    await press("Luo reseptilinkistä");
+    await press("Tuo resepti linkistä");
     await page
       .getByPlaceholder("https://…")
       .fill("https://www.valio.fi/reseptit/testi/");
@@ -42,7 +42,7 @@ try {
     await press("Vie aineslista tiedostoon");
     const recipe = await outgoing;
     await press("Sulje", modal());
-    await press("Luo reseptilinkistä");
+    await press("Tuo resepti linkistä");
     const incoming = page.waitForEvent("filechooser");
     await press("Tuo tiedosto");
     await (
@@ -82,9 +82,57 @@ try {
       .getByText("Avaa S-kaupassa")
       .getAttribute("href");
     assert.match(href, /^https:\/\/www.s-kaupat.fi\/ostoskoriin\//);
+    assert.equal(await modal().getByRole("checkbox").count(), 0);
     await press("Sulje", modal());
     await press("Lisää tuotteita");
-    await modal().getByPlaceholder("Hae tuotteita").fill("maito");
+    const search = modal().getByRole("searchbox");
+    await search.fill("maito");
+    assert.equal(await search.getAttribute("type"), "text");
+    await press("Tyhjennä haku", modal());
+    assert.equal(await search.inputValue(), "");
+    await page.setViewportSize({ width: 390, height: 390 });
+    const results = modal().locator(".results");
+    await results.hover();
+    await page.mouse.wheel(0, 320);
+    await page.waitForFunction(
+      () => document.querySelector(".results").scrollTop > 100,
+    );
+    assert.ok(await search.evaluate((e) => e === document.activeElement));
+    const rowHeight = await results
+      .locator(".row")
+      .first()
+      .evaluate((e) => e.offsetHeight);
+    assert.ok(rowHeight >= 44 && rowHeight < 60);
+    console.log("Compact result height", rowHeight);
+    await shot("keyboard");
+    await search.fill("maito");
+    assert.equal(await results.evaluate((e) => e.scrollTop), 0);
+    await modal().getByText("Kevytmaito", { exact: true }).first().click();
+    await press("Lisää", modal());
+    await press("Valmis", modal());
+    await page.setViewportSize({ width: 390, height: 844 });
+    await press("Tarkista ostokset");
+    const milkRow = modal()
+      .locator(".between")
+      .filter({ hasText: "Kevytmaito" });
+    await press("Muokkaa", milkRow);
+    await press("+", modal());
+    await press("Tallenna", modal());
+    await milkRow.getByText("2 kpl").waitFor();
+    await press("Muokkaa", milkRow);
+    await press("Vaihda tuote", modal());
+    await modal().getByRole("searchbox").fill("banaani");
+    await modal().getByText("Banaani", { exact: true }).first().click();
+    await press("Tallenna", modal());
+    const banana = modal().locator(".between").filter({ hasText: "Banaani" });
+    await banana.getByText("2 kpl").waitFor();
+    await press("Muokkaa", banana);
+    await press("Poista", modal());
+    await modal().getByText("Avaa S-kaupassa").waitFor();
+    assert.equal(await banana.count(), 0);
+    await press("Sulje", modal());
+    await press("Lisää tuotteita");
+    await modal().getByRole("searchbox").fill("maito");
     await modal().getByText("Kevytmaito", { exact: true }).first().click();
     await press("Lisää", modal());
     await press("Valmis", modal());

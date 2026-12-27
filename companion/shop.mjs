@@ -317,6 +317,60 @@ export function totals(list, map) {
       v.count += Math.ceil(v.usage / net(map.get(v.id)).amount - 1e-10);
   return { lines: [...cart.values()], pending };
 }
+// A checkout line can combine several ingredients, rounded together by totals.
+// Only touch rows that actually contributed to the displayed quantity.
+export function reviewSources(list, map, id) {
+  const sources = [];
+  for (const group of [null, ...list.groups]) {
+    for (const row of group ? group.parts : list.items) {
+      if (
+        row.id === id &&
+        row.status === "buy" &&
+        purchase(row, group || { batches: 1 }, map.get(id))
+      )
+        sources.push({ group, row });
+    }
+  }
+  return sources;
+}
+export function updateReviewed(list, sources, product, count) {
+  if (
+    !sources.length ||
+    (product && (!Number.isInteger(count) || count < 1 || count > 999))
+  )
+    throw Error("Tarkista pakkausmäärä (1–999).");
+  const { group, row } = sources[0];
+  if (product && sources.length === 1) {
+    if (!group) {
+      list.items[list.items.indexOf(row)] = productRow(product, count);
+      return;
+    }
+    if (count % group.batches === 0) {
+      if (row.explicit)
+        Object.assign(row, productRow(product, count / group.batches));
+      else
+        Object.assign(row, {
+          id: product.sokId,
+          count: count / group.batches,
+          explicit: true,
+          confirmed: true,
+        });
+      return;
+    }
+  }
+  // An aggregate override belongs to the shopping list, never the saved recipe.
+  for (const source of sources) {
+    if (source.group) source.row.status = "omit";
+    else list.items.splice(list.items.indexOf(source.row), 1);
+  }
+  // A fully removed group must not remain as an empty item on the list.
+  list.groups = list.groups.filter(
+    (g) =>
+      !sources.some((s) => s.group === g) ||
+      g.parts.some((r) => r.status !== "omit"),
+  );
+  if (product) list.items.push(productRow(product, count));
+}
 export function nutrition(g, map) {
   let foods = 0,
     protein = 0,

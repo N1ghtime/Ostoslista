@@ -388,18 +388,35 @@ dialog > footer {
 dialog > .stack {
   padding: 20px;
 }
-dialog:has(.results) > .stack {
-  padding-top: 0;
+.picker[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: min(840px, var(--visible, 100dvh));
+  overflow: hidden;
 }
-.sticky {
-  position: sticky;
-  top: 73px;
-  background: #f8faf5;
-  padding: 12px 0;
-  z-index: 1;
+.picker > .stack {
+  min-height: 0;
+  grid-template-rows: auto minmax(0, 1fr);
+  padding-block: 10px 0;
+  gap: 8px;
+}
+.picker-tools {
+  max-height: max(56px, calc(var(--visible, 100dvh) - 245px));
+  overflow-y: auto;
+  padding: 4px;
+}
+.picker > .notice {
+  position: absolute;
+  bottom: 76px;
+  left: 10px;
+  right: 10px;
+  pointer-events: none;
 }
 .results {
-  min-height: 44vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y pinch-zoom;
+  padding: 0 4px 8px;
 }
 body:has(dialog[open]) {
   overflow: hidden;
@@ -527,6 +544,61 @@ a {
   }
   .icon {
     padding: 8px;
+  }
+  .picker[open] {
+    inset: var(--offset, 0px) 0 auto;
+    height: var(--visible, 100dvh);
+    max-height: none;
+    margin: 0 auto;
+    border-radius: 0;
+  }
+  .picker > .between,
+  .picker > footer {
+    padding: 3px 12px;
+  }
+  .picker > footer {
+    padding-bottom: max(4px, env(safe-area-inset-bottom));
+  }
+  .picker > .stack {
+    padding: 3px 8px 0;
+    gap: 2px;
+  }
+  .picker-tools {
+    max-height: max(56px, calc(var(--visible, 100dvh) - 169px));
+    gap: 4px;
+  }
+  .picker .search input {
+    padding: 6px 0;
+  }
+  .picker .search button {
+    min-width: 44px;
+  }
+  .results .row {
+    padding: 0;
+  }
+  .results .tile {
+    min-height: 44px;
+    padding: 4px 2px;
+    line-height: 1.18;
+    gap: 6px;
+    border-radius: 8px;
+  }
+  .results .pic {
+    display: grid;
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+  }
+  .results .pic img {
+    width: 30px;
+    height: 30px;
+  }
+  .results .tile small {
+    margin: 1px 0 0;
+    font-size: 12px;
+  }
+  .results .row > .between {
+    padding: 4px 0 8px;
   }
   h2 {
     font-size: 19px;

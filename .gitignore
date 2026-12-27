@@ -77,3 +77,4 @@ app.*.map.json
 *.parquet
 *.tsv
 *.xlsx
+.wrangler/
