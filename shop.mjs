@@ -167,6 +167,7 @@ export function rank(
     title,
     words,
     text,
+    purchaseTerms = "",
     frequency = 0,
     favorite = false,
   } of index) {
@@ -194,7 +195,8 @@ export function rank(
     for (const word of terms) {
       const exact = words.includes(word),
         suffix = word.length >= 4 && words.some((w) => w.endsWith(word)),
-        partial = text.includes(word);
+        partial =
+          text.includes(word) || (!recipe && purchaseTerms.includes(word));
       if (!recipe && !partial && !preferred) {
         score = -1;
         break;

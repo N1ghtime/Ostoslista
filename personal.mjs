@@ -1,5 +1,5 @@
 import { available, lower, price, net } from "./shop.mjs";
-import { check } from "./data.mjs";
+import { catalogue, check, exportCatalogue } from "./data.mjs";
 export const historyKey = (row) => row.ean || lower(row.name);
 export function personal(history, products, mappings = {}) {
   const byCode = new Map(),
@@ -12,7 +12,8 @@ export function personal(history, products, mappings = {}) {
   }
   const rows = history
     .map((row) => {
-      const linked = byId.get(mappings[historyKey(row)]);
+      const key = historyKey(row);
+      const linked = Object.hasOwn(mappings, key) && byId.get(mappings[key]);
       const product = linked || byCode.get(row.ean);
       if (product)
         frequency.set(
@@ -22,6 +23,8 @@ export function personal(history, products, mappings = {}) {
       return {
         row,
         product,
+        family: familyOf(row.name, product?.brand),
+        text: lower([row.name, row.ean, product?.name].join(" ")),
         manual: !!linked,
         conflict: byCode.get(row.ean) === null && !linked,
       };
@@ -83,8 +86,17 @@ export function activity(s, index) {
     index.map((e) => e.p),
     s.links,
   );
+  const aliases = new Map();
+  for (const { product, row } of stats.rows) {
+    if (!product) continue;
+    if (!aliases.has(product.sokId)) aliases.set(product.sokId, []);
+    aliases.get(product.sokId).push(row.name, row.ean);
+  }
   for (const entry of index) {
     const id = entry.p.sokId;
+    entry.purchaseTerms = aliases.has(id)
+      ? lower(aliases.get(id).join(" "))
+      : "";
     entry.frequency = stats.frequency.get(id) || 0;
     entry.favorite = (s.favorites || []).includes(id);
   }
@@ -120,4 +132,195 @@ export function inspectProducts(products, store, now = Date.now()) {
     incomplete: (p) => !p.imageRef || !p.details?.nutrition || !net(p),
     inactive: (p) => !available(p),
   };
+}
+
+// Families help browsing only. Never infer identity from a family or a name.
+const families = [
+  ["Kaurajuomat", /kaura(?:juoma|maito)|ikaffe/],
+  ["Maitorahkat", /maitorahka/],
+  [
+    "Maidot",
+    /(?:^|\s)(?:kevyt|täys|rasvaton |ykkös|luomu)?maito(?:juoma)?(?:\s|$)/,
+  ],
+  ["Jogurtit", /j[ou]gurtti/],
+  ["Leivät", /leipä|sämpylä|rieska/],
+  ["Juustot", /juusto|mozzarella|emmental/],
+  ["Jauhelihat", /jauheliha/],
+  ["Kanatuotteet", /broileri|kanan? (?:file|suikale|paisti)/],
+  ["Kananmunat", /kananmuna/],
+  ["Vaipat", /vaippa|vaipat/],
+  ["Kahvit", /kahvi(?:\s|$)/],
+  ["Mehut", /mehu(?:\s|$)/],
+  ["Pastat", /makaroni|spagetti|fusilli|penne\b/],
+  ["Talouspaperit", /talouspaperi/],
+  ["WC-paperit", /wc[- ]?paperi/],
+];
+const brands =
+  /^(?:kotimaista|coop|xtra|valio|arla|rainbow|fazer|pirkka|atria|snellman|libero|pampers|oatly|paulig|saarioinen|hk)\s+/;
+export function familyOf(name, brand) {
+  let t = lower(name)
+    .replace(/\b\d+(?:[,.]\d+)?\s*(?:x|×)\s*(?=\d)/g, " ")
+    .replace(
+      /\b\d+(?:[,.]\d+)?\s*(?:kg|g|ml|cl|dl|l|kpl|pkt|rll|%)(?!\p{L})/gu,
+      " ",
+    )
+    .replace(/\s+/g, " ")
+    .trim();
+  if (brand && t.startsWith(lower(brand) + " "))
+    t = t.slice(brand.length).trim();
+  t = t.replace(brands, "");
+  return (
+    families.find(([, pattern]) => pattern.test(t))?.[0] || t || lower(name)
+  );
+}
+export function historyMatches(stats, query, unresolved = false) {
+  const terms = lower(query).split(" ").filter(Boolean);
+  return stats.rows.filter(
+    (entry) =>
+      (!unresolved || !entry.product) &&
+      terms.every((t) => entry.text.includes(t)),
+  );
+}
+export function groupedHistory(entries) {
+  const groups = new Map();
+  for (const entry of entries) {
+    if (!groups.has(entry.family))
+      groups.set(entry.family, {
+        name: entry.family,
+        entries: [],
+        frequency: 0,
+      });
+    const group = groups.get(entry.family);
+    group.entries.push(entry);
+    group.frequency += entry.row.frequency || 1;
+  }
+  return [...groups.values()].sort((a, b) => b.frequency - a.frequency);
+}
+// Reports are cumulative snapshots. Never sum overlapping reports.
+export function updateHistory(previous, incoming) {
+  const records = new Map(previous.map((r) => [historyKey(r), r]));
+  let added = 0,
+    updated = 0;
+  for (const row of incoming) {
+    const key = historyKey(row),
+      old = records.get(key);
+    const item = { ...old, ...row };
+    if (old?.frequency || row.frequency)
+      item.frequency = Math.max(old?.frequency || 0, row.frequency || 0);
+    if (!old) added++;
+    else if (JSON.stringify(old) !== JSON.stringify(item)) updated++;
+    records.set(key, item);
+  }
+  return {
+    rows: [...records.values()].sort(
+      (a, b) => (b.frequency || 1) - (a.frequency || 1),
+    ),
+    added,
+    updated,
+  };
+}
+export function productLink(row) {
+  if (
+    !/^(?:\d{8}|\d{12,14})$/.test(row.ean) ||
+    !row.slug ||
+    !/^[a-z0-9-]{1,300}$/.test(row.slug)
+  )
+    return null;
+  return "https://www.s-kaupat.fi/tuote/" + row.slug + "/" + row.ean;
+}
+function cleanRows(rows) {
+  check(Array.isArray(rows) && rows.length <= 100000);
+  return rows.map(({ name, ean, frequency, weight, slug }) => {
+    check(typeof name === "string");
+    name = name.replace(/\s+/g, " ").trim();
+    check(name && name.length <= 512 && !/[\x00-\x1f]/.test(name));
+    check(
+      ean == null ||
+        (typeof ean === "string" && /^(?:|\d{8}|\d{12,14})$/.test(ean)),
+    );
+    check(
+      frequency == null || (Number.isSafeInteger(frequency) && frequency > 0),
+    );
+    const row = {
+      name,
+      ean: ean || "",
+      count: 1,
+      frequency: frequency ?? 1,
+      weight: weight === true,
+    };
+    if (typeof slug === "string" && productLink({ slug, ean })) row.slug = slug;
+    return row;
+  });
+}
+export async function exportPersonal(c, rows) {
+  const text = JSON.stringify({
+    history: cleanRows(rows),
+    catalogue: await exportCatalogue(c),
+  });
+  const hash = await checksum(text);
+  return JSON.stringify({
+    format: "ostoslista-personal-v1",
+    payload: text,
+    hash,
+  });
+}
+async function checksum(text) {
+  return Array.from(
+    new Uint8Array(
+      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)),
+    ),
+    (b) => b.toString(16).padStart(2, "0"),
+  ).join("");
+}
+export async function readPersonal(file, c, s) {
+  check(
+    file?.format === "ostoslista-personal-v1" &&
+      typeof file.payload === "string" &&
+      (await checksum(file.payload)) === file.hash,
+    "Tiedosto on puutteellinen tai vioittunut.",
+  );
+  const content = JSON.parse(file.payload);
+  check(
+    typeof content.catalogue === "string" &&
+      JSON.parse(content.catalogue).mode === "full",
+  );
+  const incoming = await catalogue(content.catalogue);
+  const products = new Map(c.products.map((p) => [p.sokId, p]));
+  const codes = new Map();
+  for (const p of [...c.products, ...incoming.products]) {
+    if (p.ean)
+      codes.set(
+        p.ean,
+        codes.has(p.ean) && codes.get(p.ean) !== p.sokId ? null : p.sokId,
+      );
+  }
+  let conflicts = 0;
+  for (const p of incoming.products) {
+    const old = products.get(p.sokId);
+    if (
+      p.ean === p.sokId ||
+      (codes.has(p.ean) && codes.get(p.ean) !== p.sokId) ||
+      (old?.ean && p.ean && old.ean !== p.ean)
+    ) {
+      conflicts++;
+      continue;
+    }
+    if (old) {
+      // Keep local edits when enriching a matching SOK ID with no conflicting EAN.
+      products.set(p.sokId, {
+        ...p,
+        ...old,
+        details: { ...p.details, ...old.details },
+        prices: old.prices?.length ? old.prices : p.prices,
+      });
+    } else {
+      products.set(p.sokId, p);
+    }
+    if (p.ean) codes.set(p.ean, p.sokId);
+  }
+  check(products.size <= 100000);
+  const history = updateHistory(s.history, cleanRows(content.history));
+  check(history.rows.length <= 100000);
+  const next = { products: [...products.values()] };
+  return { next, history, conflicts, added: products.size - c.products.length };
 }
