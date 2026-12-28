@@ -252,8 +252,9 @@ function cleanRows(rows) {
     return row;
   });
 }
-export async function exportPersonal(c, rows) {
+export async function exportPersonal(c, rows, pickup) {
   const text = JSON.stringify({
+    pickup,
     history: cleanRows(rows),
     catalogue: await exportCatalogue(c),
   });
@@ -283,6 +284,12 @@ export async function readPersonal(file, c, s) {
   check(
     typeof content.catalogue === "string" &&
       JSON.parse(content.catalogue).mode === "full",
+  );
+  check(
+    content.pickup == null ||
+      (typeof content.pickup === "string" &&
+        content.pickup.trim() &&
+        content.pickup.length <= 120),
   );
   const incoming = await catalogue(content.catalogue);
   const products = new Map(c.products.map((p) => [p.sokId, p]));
@@ -322,5 +329,11 @@ export async function readPersonal(file, c, s) {
   const history = updateHistory(s.history, cleanRows(content.history));
   check(history.rows.length <= 100000);
   const next = { products: [...products.values()] };
-  return { next, history, conflicts, added: products.size - c.products.length };
+  return {
+    next,
+    history,
+    pickup: content.pickup,
+    conflicts,
+    added: products.size - c.products.length,
+  };
 }

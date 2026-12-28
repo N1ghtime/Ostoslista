@@ -2,6 +2,36 @@
   box-sizing: border-box;
 }
 
+.staple-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+}
+.meal-card .between .tile {
+  flex: 1;
+  min-width: 0;
+}
+.meal-card button.icon[aria-pressed="true"] svg path {
+  fill: currentColor;
+}
+
+.badge.confidence-review {
+  background: #fff0c7;
+  color: #714000;
+}
+.badge.confidence-missing {
+  background: #ffe5e1;
+  color: #85251f;
+}
+[data-theme="dark"] .badge.confidence-review {
+  background: #503b15;
+  color: #ffe1a3;
+}
+[data-theme="dark"] .badge.confidence-missing {
+  background: #512d31;
+  color: #ffd9d2;
+}
+
 .scan-preview {
   width: 100%;
   height: auto;

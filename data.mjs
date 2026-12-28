@@ -261,6 +261,11 @@ export function validate(state) {
     check(!r.choices || (Array.isArray(r.choices) && r.choices.every(label)));
   }
   function group(g) {
+    if (g.category !== undefined)
+      check(typeof g.category === "string" && g.category.length <= 60);
+    if (g.favorite !== undefined) check(typeof g.favorite === "boolean");
+    if (g.cookedAt != null)
+      check(integer(g.cookedAt) && g.cookedAt < 8640000000000000);
     if (g.thumbnail)
       check(
         typeof g.thumbnail === "string" &&
@@ -286,6 +291,27 @@ export function validate(state) {
       check(/^\d{4}-\d{2}-\d{2}$/.test(date) && Array.isArray(meals));
       meals.forEach(group);
     }
+  if (state.pickup != null)
+    check(label(state.pickup) && state.pickup.length <= 120);
+  if (state.strategy != null)
+    check(["waste", "price", "favorite", "few"].includes(state.strategy));
+  if (state.staples != null)
+    check(
+      Array.isArray(state.staples) &&
+        state.staples.length <= 100 &&
+        state.staples.every((x) => label(x) && x.length <= 80),
+    );
+  if (state.learning != null)
+    check(
+      typeof state.learning === "object" &&
+        !Array.isArray(state.learning) &&
+        Object.entries(state.learning).every(
+          ([k, v]) =>
+            k.startsWith("s:") && id(v?.id) && [1, 2].includes(v.times),
+        ),
+    );
+  if (state.learnEnabled != null)
+    check(typeof state.learnEnabled === "boolean");
   if (state.pantry)
     check(
       Array.isArray(state.pantry) &&
@@ -498,12 +524,14 @@ export function merge(local, incoming, mode) {
       (x) => x.ean || lower(x.name),
     );
     s.pantry = combine(local.pantry, incoming.pantry, (x) => x.id);
-    for (const k of ["week", "links"])
+    for (const k of ["week", "links", "learning"])
       s[k] = prefer
         ? { ...local[k], ...incoming[k] }
         : { ...incoming[k], ...local[k] };
     for (const k of ["favorites", "diet", "recent"])
       s[k] = [...new Set([...(local[k] || []), ...(incoming[k] || [])])];
+    for (const k of ["pickup", "strategy", "staples", "learnEnabled"])
+      if (incoming[k] != null && (prefer || s[k] == null)) s[k] = incoming[k];
     if (prefer && incoming.theme) s.theme = incoming.theme;
     s.lists.push(...incoming.lists.slice(incoming.withoutLists ? 1 : 0));
   } else if (incoming.withoutLists) {
