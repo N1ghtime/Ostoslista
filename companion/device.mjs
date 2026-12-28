@@ -90,7 +90,29 @@ export async function recognize(file, s, index, map, done, pick) {
       const box = checkBox(r.raw, r.selected, () => {}),
         toggle = box.querySelector("input");
       checks.push(toggle);
+      const hint = note("");
+      function preview() {
+        const term = name.value.trim();
+        if (!term) {
+          hint.textContent = "";
+          return;
+        }
+        if (
+          s.templates.some((g) => !g.draft && lower(g.name) === lower(term))
+        ) {
+          hint.textContent = "Tallennettu ryhmä";
+          return;
+        }
+        const row = { term };
+        suggest(row, index, s.preferences, s.store);
+        hint.textContent = row.id
+          ? (row.confirmed ? "Valittu · " : "Tarkista ehdotus · ") +
+            map.get(row.id).name
+          : "Ei osumaa · säilyy tekstinä";
+      }
+      preview();
       name.oninput = () => {
+        preview();
         picked = null;
         toggle.checked = true;
       };
@@ -111,8 +133,6 @@ export async function recognize(file, s, index, map, done, pick) {
         }
         const e = productRow({ name: term, sokId: null }, r.count);
         suggest(e, index, s.preferences, s.store);
-        if (!e.confirmed) e.id = null;
-        if (e.id) e.term = map.get(e.id).name;
         return e;
       });
       body.append(
@@ -127,6 +147,7 @@ export async function recognize(file, s, index, map, done, pick) {
             name,
             step(r.count, (n) => (r.count = n)),
           ),
+          hint,
           pick &&
             btn(
               "Valitse luettelosta",
@@ -137,6 +158,7 @@ export async function recognize(file, s, index, map, done, pick) {
                   onPick: (product) => {
                     picked = product;
                     name.value = product.name;
+                    hint.textContent = "Oma valinta · " + product.name;
                     toggle.checked = true;
                   },
                 }),

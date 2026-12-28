@@ -7,6 +7,7 @@ const srv = server({
   reader: async () => ({
     name: "Testiateria",
     yieldText: "6",
+    minutes: 45,
     text: "400 g makaroneja\n2 kpl ei-osumaa",
   }),
 }).listen(4176, "127.0.0.1");
@@ -33,6 +34,9 @@ try {
     await page.reload();
     await press("Ateriat");
     await press("Tuo resepti linkistä");
+    await press("Perusainekset");
+    await modal().getByLabel("Suola", { exact: true }).check();
+    await press("Tallenna perusainekset");
     await page
       .getByPlaceholder("https://…")
       .fill("https://www.valio.fi/reseptit/testi/");
@@ -57,6 +61,11 @@ try {
     });
     await page.getByText("Resepti luettu", { exact: false }).waitFor();
     await press("Tarkista ainekset");
+    await modal().getByPlaceholder("Esim. Arkiruoka").fill("Arki");
+    assert.equal(
+      await modal().getByPlaceholder("Valmistusaika minuutteina").inputValue(),
+      "45",
+    );
     await shot("recipe");
     await modal().getByText("Ei osumaa", { exact: false }).first().click();
     await modal().getByPlaceholder("Hae tuotteita").fill("banaani");
@@ -74,6 +83,13 @@ try {
       .click();
     await press("Tallenna listalle");
     await press("Ateriat");
+    await press("Merkitse ateriasuosikiksi");
+    await press("Valmistin tänään");
+    await press("Mitä tänään syötäisiin?");
+    await page
+      .getByPlaceholder("Hae ateriaa tai aineksia")
+      .fill("makaroni, arki");
+    await page.getByRole("button", { name: "Valmistettu tänään" }).waitFor();
     await page.getByText("Testiateria", { exact: true }).first().click();
     await modal().getByText("Banaani", { exact: true }).first().waitFor();
     await press("Sulje", modal());
@@ -172,6 +188,7 @@ try {
     await press("Luo viikon ostoslista");
     await page.getByRole("heading", { name: /^Viikko / }).waitFor();
     await press("Optimoi pakkaukset");
+    await modal().getByLabel("Valintaperuste").selectOption("few");
     await press("Käytä valintaa", modal());
     await page
       .locator("main .row")
@@ -243,6 +260,7 @@ try {
         { name: "Testinimike", ean: "12345678", frequency: 6 },
         { name: "Mallinimike", ean: "11223344", frequency: 2 },
       ],
+      "Testinouto",
     );
     await press("Asetukset");
     const upload = page.waitForEvent("filechooser");
@@ -272,6 +290,10 @@ try {
     await page.reload();
     await press("Asetukset");
     await page.getByText("2 / 2 tuotetta yhdistetty luetteloon").waitFor();
+    assert.equal(
+      await page.getByPlaceholder("Noutomyymälän nimi").inputValue(),
+      "Testinouto",
+    );
     assert.deepEqual(errors, []);
     console.log("Browser smoke OK");
   } catch (e) {

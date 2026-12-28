@@ -23,7 +23,7 @@ On the next export from S Group, choose **Tuo ZIP tai CSV → Ostot ja EAN-koodi
 
 Search the shopping list by product name, an earlier receipt name or a barcode. Unlinked entries appear under **Ostohistoria** when no product filters are active. Open a row to choose an eligible product. **Oma tuoteluettelo → Ryhmittele tuotteet** groups similar names across brands and sizes for browsing. Products retain their individual identities. **Yhdistä yleisimmät** walks through the most frequent unresolved entries. Choose **Ohita** to skip one. Saved product pages must match the expected barcode. Only the retailer link you open sends a product query or page request.
 
-**Vie oma luettelo** downloads an unencrypted personal file containing the product catalogue, purchase names and counts, barcodes, weight flags and available retailer page paths. Keep it private. The checksum detects damage. Lists, manual mappings and preferences are backed up separately through **Vie varmuuskopio**. Keep the private file and raw exports outside the repository.
+**Vie oma luettelo** downloads an unencrypted personal file containing the product catalogue, purchase names and counts, barcodes, weight flags, the optional pickup preference and available retailer page paths. Keep it private. The checksum detects damage. Lists, manual mappings and preferences are backed up separately through **Vie varmuuskopio**. Keep the private file and raw exports outside the repository.
 
 ### Product maintenance
 
@@ -31,11 +31,19 @@ Search the shopping list by product name, an earlier receipt name or a barcode. 
 - Use **Huolla luetteloa** for inactive products, duplicate or missing codes and price maintenance. Select the store for price estimates. Favourites, past purchases, remembered choices, text, pack sizes and prices help rank eligible products. A required diet label excludes products without that declaration. Verify current packaging before relying on a label.
 - Stay in search to add multiple items. Swipe a list row left to remove it and use **Kumoa** to undo. A price subtotal can be incomplete. Checkout opens the retailer for final verification.
 
+### Matching and pickup
+
+Set **Oletusnouto** locally or accept the suggested store when importing a personal file. An existing pickup setting stays in place unless you select the new one. **Hintatietojen myymälä** determines which dated prices are used. Confirm the store, pickup slot, availability and final prices at S-kaupat. A cart link carries quantities and product IDs only.
+
+Finnish inflections and common abbreviations help search. A spelling suggestion needs review. After two matching selections, the app offers to remember the product. Turn off prompts or clear recent choices in **Muistetut valinnat**. A full browser backup includes these settings and learning history. Shared shopping lists exclude them.
+
 ## Meals and weekly planning
 
-Choose **Ateriat** to create or edit a template, including its image, time and portions. Review suggested matches and leave uncertain ingredients as text. Nutrition and cost estimates depend on pack measurements, price and the available product data. Partial figures identify missing coverage.
+Choose **Ateriat** to create or edit a template, including its image, time and portions. Review suggested matches and leave uncertain ingredients as text. Nutrition and cost estimates depend on pack measurements, price and the available product data. Partial figures identify missing coverage. Set a class with **Luokka** and star favourite meals. **Valmistin tänään** records the latest cooking date. Search by several ingredients together or use **Mitä tänään syötäisiin?** to prioritise meals with ingredients at home, favourites and meals cooked less recently. Pantry matches count ingredients without checking quantities. The app warns about duplicate recipe links, names or identical multi-line ingredient sets.
 
-Open **Viikko**, choose the week and add meals and portions to days. Check **Kotivarasto** before generating a combined list. Review any staples marked as already at home. Replenish below-target stock separately. **Optimoi pakkaukset** pools measured quantities for the same product. Add permitted alternatives with comparable units and review the result before applying it. This turns the selected quantities into independent purchases on this list. Templates stay unchanged.
+Select **Perusainekset** in the pantry or recipe importer to mark chosen ingredients as already at home for new recipes. The selection starts empty. Check quantities and use **Osta** for exceptions. Simple count ranges start at the upper value. Mixed alternatives and uncertain measurements still need confirmation. Unmeasured frying fat and optional ingredients start excluded.
+
+Open **Viikko**, choose the week and add meals and portions to days. Check **Kotivarasto** before generating a combined list. Review any staples marked as already at home. Replenish below-target stock separately. **Optimoi pakkaukset** pools measured quantities for the same product. Matching sizes of the same branded product are considered together. You can allow different brands with the same ingredient term or add individual alternatives. Compare waste, known prices, preferred products or package count. Review and apply one or all results. The last applied strategy becomes the default. This turns the selected quantities into independent purchases on this list. Templates stay unchanged.
 
 ## Sharing between phones
 
@@ -60,7 +68,7 @@ node tools/server.mjs
 
 Open [the local app](http://127.0.0.1:4173/). Stop the process with Ctrl+C. The local server binds only to loopback. It accepts a user-requested public recipe on an allowlisted host, checks the destination, rejects redirects, bounds response size and returns ingredients without executing publisher scripts. Never expose this development server directly to the network. Use only material you may import for private use.
 
-The public reader lives separately in `reader/`. After testing any change to the shared parser, deploy with `wrangler deploy --config reader/wrangler.toml`. Check the Workers plan and target account first. The reader accepts JSON requests from the Pages origin, limits request rate, checks the recipe host and path, and returns only the name, yield and ingredient text. The origin restriction is a browser control and does not authenticate callers. No persistent data store is configured. A change of domain requires updating the app endpoint and its content security policy.
+The public reader lives separately in `reader/`. After testing any change to the shared parser, deploy with `wrangler deploy --config reader/wrangler.toml`. Check the Workers plan and target account first. The reader accepts JSON requests from the Pages origin, limits request rate, checks the recipe host and path, and returns the name, yield, ingredient text and total preparation time when available. The origin restriction is a browser control and does not authenticate callers. No persistent data store is configured. A change of domain requires updating the app endpoint and its content security policy.
 
 The web UI uses native browser JavaScript modules, service workers, IndexedDB and a dedicated ONNX Web worker. The Flutter apps retain their Dart and SQLite implementation. The starter selection, OCR assets and file contracts are shared. Browser pack arithmetic and ranking run independently, so cross-platform exchange and link tests are required when changing the formats. S-ryhmä is the sole active retailer. Recipe source domains do not change the shopping destination.
 

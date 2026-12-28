@@ -65,7 +65,7 @@ const fractions = {
 };
 const number = "(?:\\d+\\/\\d+|\\d+(?:[.,]\\d+)?)";
 const units =
-  "rkl|tl|kg|mg|ml|cl|dl|litraa?|l|g|kpl|pss?|pkt|rs|prk|pussia?|pakettia?|rasiaa?|tölkkiä?|purkkia?|tlk|palaa?|viipaletta|kynttä|ripaus";
+  "ruokalusikallista|teelusikallista|kilogrammaa|grammaa|kappaletta|kiloa|rkl|tl|kg|mg|ml|cl|dl|litraa?|l|g|kpl|pss?|pkt|rs|prk|pussia?|pakettia?|rasiaa?|tölkkiä?|purkkia?|tlk|palaa?|viipaletta|kynttä|ripaus";
 const amount = new RegExp(
   "^(" +
     number +
@@ -85,7 +85,13 @@ function numeric(x) {
   return +x.replace(",", ".");
 }
 function normalize(s) {
-  return spaces(s.replace(/^[•*·-]\s*/, "").replace(/^(?:noin|n\.)\s*/i, ""))
+  return spaces(
+    s
+      .replace(/^[•*·-]\s*/, "")
+      .replace(/^(?:noin\b|n\.)\s*/i, "")
+      .replace(/−/g, "–"),
+  )
+    .replace(/^(\d+)\s+([¼½¾⅓⅔⅕⅛⅜⅝⅞])/, "$1$2")
     .replace(/(\d+)\s+(\d+)\/(\d+)/g, (_, n, a, b) =>
       +b ? String(+n + a / b) : _,
     )
@@ -131,9 +137,33 @@ export function ingredient(raw, section = "") {
     n = numeric(m?.[1]),
     hi = numeric(m?.[2]),
     unit = m?.[3]?.toLowerCase() || "kpl";
+  unit =
+    {
+      ruokalusikallista: "rkl",
+      teelusikallista: "tl",
+      kilogrammaa: "kg",
+      grammaa: "g",
+      kappaletta: "kpl",
+      kiloa: "kg",
+    }[unit] || unit;
   let rest = s.slice(m?.[0].length || 0).trim();
+  const times = s.match(
+    new RegExp(
+      "^(" +
+        number +
+        ")\\s*[x×]\\s*(" +
+        number +
+        ")\\s*(kg|g|ml|cl|dl|l|kpl)\\b\\s*",
+      "i",
+    ),
+  );
+  if (times) {
+    n = numeric(times[1]) * numeric(times[2]);
+    unit = times[3].toLowerCase();
+    rest = s.slice(times[0].length).trim();
+  }
   // Responsive layouts sometimes repeat the whole display amount.
-  if (m && rest.startsWith(m[0].trim() + " "))
+  if (!times && m && rest.startsWith(m[0].trim() + " "))
     rest = rest.slice(m[0].trim().length).trim();
   const equiv = rest.match(/^\(([^)]*)\)/);
   if (equiv && m) {
@@ -150,6 +180,19 @@ export function ingredient(raw, section = "") {
   }
   if (equiv && /\d/.test(equiv[1])) rest = rest.slice(equiv[0].length).trim();
   const conditional = /jos et keitä.*1 litra/i.test(rest);
+  const optionalFat =
+    !n &&
+    /(?:paistamiseen|voiteluun)/i.test(rest + " " + section) &&
+    /^(?:voi(?:ta)?|(?:rypsi|oliivi|ruoka)?öljyä?|margariinia?)(?:\s|$)/iu.test(
+      rest,
+    );
+  if (optionalFat)
+    rest = rest.replace(/\s+(paistamiseen|voiteluun).*$/i, "").trim();
+  if (
+    (n !== null && (!(n > 0) || n > 1e8)) ||
+    (hi !== null && (!(hi > 0) || hi > 1e8))
+  )
+    throw Error("Tarkista ainesmäärä.");
   const choices = rest
     .split(/\(huom/i)[0]
     .split(/\s+tai\s+/i)
@@ -164,14 +207,14 @@ export function ingredient(raw, section = "") {
     hi,
     unit,
     conditional,
-    optional,
+    optional: optional || optionalFat,
     decision:
       conditional ||
       !!hi ||
       choices.length > 1 ||
       !n ||
       /(\+|\btai\b)/i.test(rest),
-    status: optional ? "omit" : "buy",
+    status: optional || optionalFat ? "omit" : "buy",
     id: null,
     count: 1,
   };
@@ -340,7 +383,13 @@ export function extract(html, url = "") {
     );
   const text = lines.join("\n");
   readLines(text);
+  const duration = String(r?.totalTime || "").match(
+    /^PT(?:(\d+)H)?(?:(\d+)M)?(?:\d+S)?$/i,
+  );
+  const minutes =
+    duration && Number(duration[1] || 0) * 60 + Number(duration[2] || 0);
   return {
+    ...(minutes > 0 && minutes <= 10080 ? { minutes } : {}),
     name: plain(String(r?.name || title || "Resepti")).slice(0, 160),
     yieldText,
     text,

@@ -15,6 +15,8 @@ import {
   rank,
   productRow,
   suggest,
+  observeChoice,
+  rememberChoice,
   totals,
   reviewSources,
   updateReviewed,
@@ -107,6 +109,74 @@ test("Reader limits origin, path, redirects, request size and output fields", as
   assert.equal(hits, 1);
 });
 
+test("Recipe ranking keeps incidental flavours and non-food products out of the results", () => {
+  const products = [
+    ["Kasvoöljy", "Kosmetiikka"],
+    ["Rypsiöljy", "Rypsiöljyt"],
+    ["Ilman lisättyä sokeria ketsuppi", "Ketsupit"],
+    ["Hienosokeri", "Sokerit"],
+    ["Basilika maissinaksu", "Lastenruoka"],
+    ["Basilika ruukussa", "Yrtit"],
+    ["Kala ja persilja", "Kalat"],
+  ].map(([name, category], i) => ({
+    name,
+    category,
+    sokId: String(i + 1),
+    pack: "1 kpl",
+  }));
+  const idx = indexProducts(products);
+  const ids = (q) => rank(idx, q, { recipe: true }).map((p) => p.sokId);
+  assert.deepEqual(ids("öljyä"), ["2"]);
+  assert.deepEqual(ids("sokeria"), ["4"]);
+  assert.deepEqual(ids("basilikaa"), ["6"]);
+  assert.deepEqual(ids("persiljaa"), []);
+  assert.equal(rank(idx, "kasvoöljy")[0].sokId, "1");
+});
+test("A carton code indicates the egg count even with a weight label", () => {
+  const p = {
+    name: "Vapaan kanan munat M10 580 g",
+    pack: "580 g",
+    sokId: "42",
+    details: { net: 580, measure: "g" },
+  };
+  const row = prepareIngredient(
+    ingredient("2–3 kananmunaa"),
+    indexProducts([p]),
+    initial(),
+  );
+  const group = {
+    parts: [{ ...row, confirmed: true }],
+    batches: 4,
+    base: 2,
+    servings: 2,
+  };
+  assert.equal(
+    totals({ items: [], groups: [group] }, new Map([["42", p]])).lines[0].count,
+    2,
+  );
+});
+test("Other brands must be enabled explicitly and requests for packs stay separate", () => {
+  const m = new Map([
+    ["1", { ...milk, brand: "A", sokId: "1" }],
+    ["2", { ...milk, brand: "B", sokId: "2" }],
+  ]);
+  const parts = ["1", "2"].map((id) => ({
+    ...ingredient("5 dl maitoa"),
+    confirmed: true,
+    id,
+  }));
+  parts.push({ ...ingredient("2 pkt maitoa"), confirmed: true, id: "1" });
+  const list = {
+    items: [],
+    groups: [{ base: 1, servings: 1, batches: 1, parts }],
+  };
+  assert.equal(pools(list, m).length, 2);
+  const combined = pools(list, m, true);
+  assert.equal(combined.length, 1);
+  assert.equal(combined[0].amount, 1000);
+  assert.equal(combined[0].families.size, 2);
+});
+
 import {
   personal,
   savedProduct,
@@ -123,6 +193,11 @@ import {
   monday,
   planList,
   mealCopy,
+  prepareIngredient,
+  duplicateMeal,
+  meals,
+  sizeFamily,
+  applyPlans,
   summary,
   pools,
   optimize,
@@ -419,6 +494,7 @@ test("Recipe object, graph and entities across registered hosts", () => {
               "@type": "Recipe",
               name: "A",
               recipeYield: "4 portions",
+              totalTime: "PT1H20M",
               recipeIngredient: ["1 kg jauhoja", "tai sokeria", "2 dl vettä"],
             },
           ],
@@ -428,6 +504,7 @@ test("Recipe object, graph and entities across registered hosts", () => {
     );
     assert.equal(readLines(r.text).length, 2);
     assert.equal(baseServings(r.yieldText), 4);
+    assert.equal(r.minutes, 80);
   }
   assert.throws(() => extract("<html>No recipe</html>"));
   for (const u of [
@@ -584,4 +661,178 @@ test("Private export keeps only selected product fields, quoted CSV, no payments
     true,
   );
   await assert.rejects(zipSources(new Blob(["abc"])));
+});
+
+test("Finnish shorthand, typo suggestions and remembered replacements", async () => {
+  const rows = indexProducts(
+    [
+      "Housuvaippa",
+      "Teippivaippa",
+      "Maitorahka",
+      "Konetiskitabletit",
+      "Kaurajuoma",
+      "Mansikka",
+    ].map((name, i) => ({ name, sokId: String(i + 1), pack: "1 kpl" })),
+  );
+  for (const [q, expected] of [
+    ["teippivaipat", "2"],
+    ["rahka", "3"],
+    ["konetiskitbl", "4"],
+    ["kauramaitoa", "5"],
+    ["mansikka", "6"],
+  ])
+    assert.equal(rank(rows, q, { recipe: true })[0]?.sokId, expected, q);
+  const row = ingredient("1 kpl mansika");
+  suggest(row, rows, {});
+  assert.equal(row.id, "6");
+  assert.equal(row.confirmed, false);
+  assert.equal(rank(rows, "teippivaipat", { recipe: true }).length, 1);
+  const state = initial(),
+    term = "koti";
+  assert.equal(observeChoice(state, term, milk), false);
+  assert.equal(observeChoice(state, term, milk), true);
+  assert.equal(observeChoice(state, term, milk), false);
+  rememberChoice(state, term, milk);
+  assert.equal(observeChoice(state, term, milk), false);
+  assert.equal(observeChoice(state, term, small), false);
+  state.pickup = "Testimyymälä";
+  const restored = await readBackup(await backup(state));
+  assert.equal(restored.pickup, state.pickup);
+  assert.equal(observeChoice(restored, term, small), true);
+  const chosen = { term };
+  suggest(chosen, index, state.preferences);
+  assert.equal(chosen.id, milk.sokId);
+  assert.equal(chosen.confidence, "saved");
+  assert.equal(
+    observeChoice({ ...state, learnEnabled: false }, "uusi", milk),
+    false,
+  );
+});
+
+test("Finnish quantities and opt-in staple handling", () => {
+  const state = initial();
+  state.staples = ["Suola", "Mustapippuri"];
+  const parse = (t) => prepareIngredient(ingredient(t), index, state);
+  const eggs = parse("2–3 kananmunaa");
+  assert.equal(eggs.amount, 3);
+  assert.equal(eggs.decision, false);
+  assert.equal(eggs.usedUpper, true);
+  assert.equal(parse("2–3 dl maitoa").decision, true);
+  assert.equal(parse("2–3 sipulia tai purjoa").decision, true);
+  assert.equal(parse("2 × 400 g jauhelihaa").amount, 800);
+  assert.equal(parse("1 iso sipuli").term, "iso sipuli");
+  assert.equal(parse("½ tl mustapippuria").amount, 0.5);
+  assert.equal(parse("½ tl mustapippuria").status, "home");
+  assert.equal(parse("1 tl suolaa").status, "home");
+  assert.equal(parse("1 tl yrttisuolaa").status, "buy");
+  assert.equal(parse("voita paistamiseen").status, "omit");
+  assert.equal(parse("suolaa maun mukaan").status, "omit");
+  state.pantry = [{ id: milk.sokId, home: true, have: 1 }];
+  assert.equal(parse("7 dl maitoa").status, "home");
+  state.pantry[0].have = 0;
+  assert.equal(parse("7 dl maitoa").status, "buy");
+});
+test("Meal library, duplicate warnings and local settings persist in a backup", async () => {
+  const state = initial(),
+    now = Date.now();
+  const a = {
+    name: "Keitto",
+    category: "Arki",
+    favorite: true,
+    cookedAt: now,
+    icon: "A",
+    base: 2,
+    servings: 2,
+    batches: 1,
+    parts: [productRow(milk)],
+  };
+  const b = {
+    ...a,
+    name: "Puuro",
+    category: "Aamu",
+    favorite: false,
+    cookedAt: now - 864000000,
+    parts: [productRow(milk), productRow(small)],
+  };
+  state.templates = [a, b];
+  state.strategy = "price";
+  state.staples = ["Maito"];
+  state.pickup = "Testinouto";
+  assert.deepEqual(await readBackup(await backup(state)), state);
+  assert.equal(meals([a, b], state, { mode: "ideas", today: now })[0].g, b);
+  assert.equal(meals([b, a], state, { mode: "recent" })[0].g, a);
+  assert.equal(meals([b, a], state, { mode: "favorite" }).length, 1);
+  assert.equal(
+    meals([b, a], state, { category: "Arki", query: "maitoa, keitto" })[0].have,
+    1,
+  );
+  assert.equal(
+    duplicateMeal({ ...b, name: "Toinen", parts: [...b.parts].reverse() }, [
+      a,
+      b,
+    ]),
+    b,
+  );
+  assert.equal(duplicateMeal({ ...a, name: "Muu" }, [a]), undefined);
+});
+test("Pool equivalent sizes, exclude different products and commit reviewed packs atomically", () => {
+  const pack = (id, n) => ({
+    name: "Jauheliha " + n + " g",
+    brand: "A",
+    sokId: id,
+    pack: n + " g",
+  });
+  const p = pack("1", 400),
+    q = pack("2", 700);
+  const products = new Map([
+    ["1", p],
+    ["2", q],
+  ]);
+  assert.equal(sizeFamily(p), sizeFamily(q));
+  assert.notEqual(sizeFamily(p), sizeFamily({ ...q, brand: "B" }));
+  assert.notEqual(
+    sizeFamily(p),
+    sizeFamily({ ...q, details: { organic: true } }),
+  );
+  const template = (n) => ({
+    name: "Ateria " + n,
+    base: 1,
+    servings: 1,
+    batches: 1,
+    parts: [
+      {
+        ...ingredient(n + " g jauhelihaa"),
+        confirmed: true,
+        id: n === 600 ? "2" : "1",
+      },
+    ],
+  });
+  const templates = [400, 600, 400].map(template);
+  const list = { items: [], groups: structuredClone(templates) };
+  const [pool] = pools(list, products);
+  assert.equal(pool.amount, 1400);
+  const plan = optimize(pool, [p, q], "waste");
+  assert.deepEqual(plan.packs, [{ id: "2", count: 2 }]);
+  assert.throws(() =>
+    applyPlans(
+      list,
+      [
+        { pool, plan },
+        { pool, plan },
+      ],
+      products,
+    ),
+  );
+  assert.throws(() =>
+    applyPlans(
+      list,
+      [{ pool, plan: { packs: [{ id: "2", count: 1 }] } }],
+      products,
+    ),
+  );
+  assert.deepEqual(list.groups, templates);
+  applyPlans(list, [{ pool, plan }], products);
+  assert.deepEqual(list.items, [productRow(q, 2)]);
+  assert.equal(templates[0].parts[0].status, "buy");
+  assert.equal(pools(list, products).length, 0);
 });
