@@ -109,6 +109,32 @@ test("Reader limits origin, path, redirects, request size and output fields", as
   assert.equal(hits, 1);
 });
 
+test("Finnish baking ingredients and grated vegetables stay distinct from cheese", () => {
+  const idx = indexProducts(
+    [
+      "Leivinjauhe",
+      "Nonparelli",
+      "Porkkanaraaste",
+      "Juustoraaste",
+      "Soijakastike",
+      "Lihaliemikuutiot",
+    ].map((name, i) => ({ name, sokId: String(i + 1), pack: "100 g" })),
+  );
+  for (const [i, t] of [
+    "leivinjauhetta",
+    "nonparelleja",
+    "porkkanaraastetta",
+    "juustoraastetta",
+    "soijakastiketta",
+    "lihaliemikuutiota",
+  ].entries()) {
+    assert.deepEqual(
+      rank(idx, t, { recipe: true }).map((p) => p.sokId),
+      [String(i + 1)],
+    );
+  }
+});
+
 test("Recipe ranking keeps incidental flavours and non-food products out of the results", () => {
   const products = [
     ["Kasvoöljy", "Kosmetiikka"],
