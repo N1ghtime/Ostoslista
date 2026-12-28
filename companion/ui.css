@@ -806,3 +806,18 @@ a {
     width: 145px;
   }
 }
+.history-card summary,
+.history-hits summary {
+  cursor: pointer;
+  padding: 8px 0;
+  overflow-wrap: anywhere;
+}
+.history-card summary p {
+  margin: 4px 0 0;
+  font-size: 0.875rem;
+}
+.history-hits {
+  margin: 4px 0;
+  padding-inline: 10px;
+  border-inline-start: 3px solid currentColor;
+}

@@ -16,7 +16,18 @@ import {
   mealCopy,
 } from "./planner.mjs";
 import { editProduct, audit, imageEditor } from "./editor.mjs";
-import { activity, savedProduct, historyKey, cost } from "./personal.mjs";
+import {
+  activity,
+  savedProduct,
+  historyKey,
+  cost,
+  updateHistory,
+  historyMatches,
+  groupedHistory,
+  productLink,
+  exportPersonal,
+  readPersonal,
+} from "./personal.mjs";
 import {
   el,
   div,
@@ -292,7 +303,7 @@ function productSearch(term) {
   q.setAttribute("role", "searchbox");
   return q;
 }
-function picker({ term = "", row, onPick, multi = false }) {
+function picker({ term = "", row, onPick, multi = false, linking = false }) {
   const { d, body, close, foot } = modal(
     row ? "Vaihda tuote" : "Lisää tuotteita",
   );
@@ -380,10 +391,15 @@ function picker({ term = "", row, onPick, multi = false }) {
     ),
     filters,
   );
-  if (row)
+  if (row && !linking)
     bar.append(
-      checkBox("Muista valinta · " + row.term, false, (v) => (remember = v)),
+      checkBox(
+        "Muista valinta · " + (row.term || row.name || term),
+        false,
+        (v) => (remember = v),
+      ),
     );
+  if (linking) bar.append(note("Yhdistä tähän tuotteeseen · " + row.name));
   body.append(bar, results);
   foot.append(btn("Valmis", close, "primary full"));
   function refresh() {
@@ -400,6 +416,16 @@ function picker({ term = "", row, onPick, multi = false }) {
       row,
       limit: limit + 1,
     });
+    const unresolved =
+      !linking &&
+      q.value.trim() &&
+      !filter.origin &&
+      !filter.sale &&
+      !filter.organic &&
+      !filter.claims.length &&
+      !s.diet?.length
+        ? historyMatches(stats, q.value, true)
+        : [];
     const none = !list.length;
     if (none)
       list = rank(index, "", { filter, store: s.store, limit: limit + 1 });
@@ -412,6 +438,40 @@ function picker({ term = "", row, onPick, multi = false }) {
             : "Tuoteluettelo",
       ),
     );
+    if (unresolved.length) {
+      if (none)
+        results.firstChild.textContent =
+          "Ostohistoria · valitse ensin vastaava tuote";
+      const pending = el(
+        "details",
+        "history-hits",
+        el(
+          "summary",
+          "",
+          "Ostohistoria · " + unresolved.length + " yhdistämättä",
+        ),
+      );
+      pending.open = none;
+      const showPending = (n) => {
+        while (pending.children.length > 1) pending.lastChild.remove();
+        for (const entry of unresolved.slice(0, n))
+          pending.append(
+            tile(
+              icon("link"),
+              entry.row.name,
+              (entry.row.frequency || 1) + " ostoa · Yhdistä",
+              () => guide([entry], refresh),
+            ),
+          );
+        if (unresolved.length > n)
+          pending.append(
+            btn("Näytä lisää ostoksia", () => showPending(n + 20)),
+          );
+      };
+      showPending(8);
+      results.append(pending);
+      if (none) results.append(note("Muut luettelon tuotteet"));
+    }
     for (const p of list.slice(0, limit)) {
       const box = div("row");
       const pick = async (n) => {
@@ -454,7 +514,13 @@ function picker({ term = "", row, onPick, multi = false }) {
       const b = tile(
         picture(p),
         p.name,
-        packLabel(p),
+        [
+          packLabel(p),
+          stats.frequency.has(p.sokId) &&
+            stats.frequency.get(p.sokId) + " ostoa",
+        ]
+          .filter(Boolean)
+          .join(" · "),
         () => {
           if (box.children.length === 1) return chooseRow();
         },
@@ -1582,7 +1648,10 @@ function settings() {
   const importFile = () =>
     choose(".json,application/json", async (file) => {
       check(file.size < 134217728);
-      const updated = await catalogue(await file.text(), c);
+      const raw = await file.text();
+      if (raw.slice(0, 256).includes("ostoslista-personal-v1"))
+        return importPersonal(JSON.parse(raw));
+      const updated = await catalogue(raw, c);
       if (
         !confirm(
           "Ota käyttöön " +
@@ -1689,6 +1758,21 @@ function settings() {
               " tuotetta yhdistetty luetteloon",
           ),
           btn("Oma tuoteluettelo", resolveHistory, "primary"),
+          stats.rows.length > stats.matched &&
+            btn("Yhdistä yleisimmät", () =>
+              guide(stats.rows.filter((e) => !e.product)),
+            ),
+          note(
+            "Oman luettelon tiedosto sisältää tuotteet ja ostokerrat. Tuo se toisella laitteella kohdassa Tuo luettelo.",
+          ),
+          btn("Vie oma luettelo", async () =>
+            saveBlob(
+              new Blob([await exportPersonal(c, s.history)], {
+                type: "application/json",
+              }),
+              "Oma-luettelo-" + when() + ".json",
+            ),
+          ),
           note(
             "Valitse S-ryhmän ZIP tai ostosten CSV. Tiedot luetaan tässä selaimessa. Vain valitut tuotteet tallennetaan.",
           ),
@@ -1817,7 +1901,7 @@ function manualProduct(seed = {}, existing, refresh) {
     if (!s.store && p.prices?.length === 1) s.store = p.prices[0].store;
     reindex();
     await changed("Tuote tallennettu");
-    refresh?.();
+    await refresh?.(p);
   });
 }
 function restore(incoming) {
@@ -1880,6 +1964,73 @@ function restore(incoming) {
       ),
     );
 }
+async function importPersonal(file) {
+  const { next, history, conflicts, added } = await readPersonal(file, c, s);
+  const { body, foot, close } = modal("Tuo oma luettelo");
+  const original = c,
+    oldRows = s.history;
+  let include = true;
+  body.append(
+    title(added + " uutta tuotetta"),
+    note(
+      "Nykyiset tuotteet ja omat valinnat säilyvät. Täydennämme puuttuvat tuotetiedot, jos tunnus ja viivakoodi täsmäävät.",
+    ),
+    note(
+      history.added +
+        " uutta ostohistorian riviä · " +
+        history.updated +
+        " päivitystä",
+    ),
+    checkBox("Tuo myös ostohistoria ja ostokerrat", true, (v) => (include = v)),
+    note(
+      "Ostokerrat eivät muuta listan määriä. Tiedot tallennetaan tähän selaimeen.",
+    ),
+  );
+  if (conflicts)
+    body.append(
+      warning(conflicts + " tuotetta ohitetaan tunnusristiriidan takia."),
+    );
+  const apply = btn(
+    "Yhdistä luetteloon",
+    async () => {
+      check(
+        c === original && oldRows === s.history,
+        "Avaa tiedosto uudelleen.",
+      );
+      apply.disabled = true;
+      try {
+        const rows = include ? history.rows : s.history;
+        const stores = [
+          ...new Set(
+            next.products.flatMap((p) => (p.prices || []).map((a) => a.store)),
+          ),
+        ];
+        const state = validate({
+          ...s,
+          history: rows,
+          store: s.store || (stores.length === 1 ? stores[0] : ""),
+        });
+        await db.put({
+          previousCatalogue: c,
+          previous: s,
+          catalogue: next,
+          state,
+        });
+        c = next;
+        s.history = rows;
+        s.store = state.store;
+        reindex();
+        close();
+        render();
+        flash("Oma luettelo päivitetty");
+      } finally {
+        apply.disabled = false;
+      }
+    },
+    "primary",
+  );
+  foot.append(apply);
+}
 function history(rows, preview) {
   const { body, foot, close } = modal("Ostohistoria"),
     selected = new Set();
@@ -1893,7 +2044,9 @@ function history(rows, preview) {
       filtered.length + " tuotetta · " + selected.size + " valittu");
   q.oninput = () => {
     offset = 0;
-    filtered = rows.filter((r) => lower(r.name).includes(lower(q.value)));
+    filtered = rows.filter((r) =>
+      lower(r.name + " " + (r.ean || "")).includes(lower(q.value)),
+    );
     results.replaceChildren();
     foot.prepend(more);
     show();
@@ -1949,17 +2102,13 @@ function history(rows, preview) {
       btn(
         "Tallenna valitut",
         () => {
-          s.history = [
-            ...new Map(
-              [...s.history, ...selected].map((r) => [
-                r.ean || lower(r.name),
-                r,
-              ]),
-            ).values(),
-          ];
+          const report = updateHistory(s.history, selected);
+          s.history = report.rows;
           reindex();
           close();
-          return changed();
+          return changed(
+            report.added + " uutta · " + report.updated + " päivitetty",
+          );
         },
         "primary",
       ),
@@ -1991,81 +2140,183 @@ camera.onclick = () => {
   );
 };
 
+async function assignHistory(row, p, refresh) {
+  const key = historyKey(row);
+  s.links = { ...s.links };
+  if (p)
+    Object.defineProperty(s.links, key, {
+      value: p.sokId,
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
+  else delete s.links[key];
+  reindex();
+  await changed();
+  refresh?.();
+}
+function guide(entries, refresh) {
+  const { body, foot, close } = modal("Yhdistä ostos");
+  let i = 0;
+  function next() {
+    refresh?.();
+    if (++i >= entries.length) {
+      close();
+      flash("Tuotteet käyty läpi");
+      return;
+    }
+    show();
+  }
+  function show() {
+    const { row, conflict } = entries[i];
+    const url = productLink(row);
+    const assign = (p) => assignHistory(row, p, next);
+
+    body.replaceChildren(
+      note(
+        i +
+          1 +
+          " / " +
+          entries.length +
+          " · " +
+          (row.frequency || 1) +
+          " ostoa",
+      ),
+      bold(row.name),
+      note([row.ean, row.weight && "Painotuote"].filter(Boolean).join(" · ")),
+      note(
+        conflict
+          ? "Samalla viivakoodilla on useita tuotteita. Valitse oikea tuote."
+          : "Valitse vastaava tuote luettelosta tai tuo tallennettu tuotesivu. Valinta muistetaan tällä laitteella.",
+      ),
+      btn(
+        "Valitse vastaava tuote",
+        () => picker({ row, term: row.name, linking: true, onPick: assign }),
+        "primary",
+      ),
+      note(
+        "S-kaupat avautuu uuteen välilehteen. Tallenna tuotesivu HTML-tiedostona ja tuo se tänne.",
+      ),
+      link(
+        url ? "Avaa tuotesivu" : "Hae S-kaupoista",
+        url ||
+          "https://www.s-kaupat.fi/hakutulokset?query=" +
+            encodeURIComponent(row.ean || row.name),
+      ),
+      btn("Tuo tuotesivu", () => fromPage(row, assign)),
+    );
+    foot.replaceChildren(btn("Ohita", next));
+  }
+  if (entries.length) show();
+  else close();
+}
 function resolveHistory() {
   const { body, foot } = modal("Oma tuoteluettelo");
   const q = input("", "Hae nimellä tai viivakoodilla", "search"),
     rows = stack(),
     summary = note("");
-  let unresolved = true,
+  let unresolved = false,
+    grouped = false,
     limit = 40;
-  const refresh = () => {
-    const all = stats.rows.filter(
-      ({ row, product }) =>
-        (!unresolved || !product) &&
-        lower(row.name + " " + (row.ean || "")).includes(lower(q.value)),
+  function card({ row, product, manual, conflict }) {
+    const item = el(
+      "details",
+      "box history-card",
+      el(
+        "summary",
+        "",
+        bold(row.name),
+        note(
+          [
+            (row.frequency || 1) + " ostoa",
+            product
+              ? manual
+                ? "Oma valinta"
+                : "Yhdistetty"
+              : conflict
+                ? "Useita osumia"
+                : "Yhdistämättä",
+          ].join(" · "),
+        ),
+      ),
     );
+    item.ontoggle = () => {
+      if (!item.open || item.children.length > 1) return;
+      item.append(
+        note(
+          [row.ean, product?.name, row.weight && "Painotuote"]
+            .filter(Boolean)
+            .join(" · "),
+        ),
+        actions(
+          product &&
+            map.has(product.sokId) &&
+            btn("Lisää listalle", () => add(productRow(product)), "primary"),
+          btn(product ? "Vaihda vastaava tuote" : "Yhdistä", () =>
+            guide([{ row, conflict }], refresh),
+          ),
+          manual && btn("Unohda", () => assignHistory(row, null, refresh)),
+        ),
+      );
+    };
+    return item;
+  }
+  function refresh() {
+    const all = historyMatches(stats, q.value, unresolved),
+      entries = grouped ? groupedHistory(all) : all;
+    const pending = all.filter((e) => !e.product);
     summary.textContent =
       stats.matched +
       " / " +
       stats.rows.length +
       " yhdistetty · " +
-      all.length +
-      " hakutulosta";
+      entries.length +
+      (grouped ? " tuoteryhmää" : " hakutulosta");
     rows.replaceChildren();
-    for (const { row, product, manual, conflict } of all.slice(0, limit)) {
-      const key = historyKey(row);
-      const assign = async (p) => {
-        s.links ||= {};
-        if (p) s.links[key] = p.sokId;
-        else delete s.links[key];
-        reindex();
-        await changed();
-        refresh();
-      };
+    foot.replaceChildren();
+    if (pending.length)
+      foot.append(
+        btn("Yhdistä yleisimmät", () => guide(pending, refresh), "primary"),
+      );
+    if (!entries.length)
       rows.append(
-        div(
-          "box stack tight",
-          bold(row.name),
+        note(
+          stats.rows.length
+            ? "Ei osumia."
+            : "Tuo ensin ostohistoria ZIP- tai CSV-tiedostosta.",
+        ),
+      );
+    for (const entry of entries.slice(0, limit)) {
+      if (!grouped) {
+        rows.append(card(entry));
+        continue;
+      }
+      const group = el(
+        "details",
+        "box history-card",
+        el(
+          "summary",
+          "",
+          bold(entry.name),
           note(
-            [
-              row.ean,
-              row.frequency && row.frequency + " ostoa",
-              product
-                ? (manual ? "Oma valinta · " : "EAN · ") + product.name
-                : conflict
-                  ? "Useita osumia"
-                  : "Ei yhdistetty",
-            ]
-              .filter(Boolean)
-              .join(" · "),
-          ),
-          actions(
-            btn("Yhdistä", () =>
-              picker({ row, term: row.name, onPick: assign }),
-            ),
-            product &&
-              map.has(product.sokId) &&
-              btn("Lisää listalle", () => add(productRow(product)), "tint"),
-            manual && btn("Unohda", () => assign(null)),
-            !product && btn("Tuo tuotesivu", () => fromPage(row, refresh)),
-            !product &&
-              link(
-                "Hae S-kaupoista",
-                "https://www.s-kaupat.fi/hakutulokset?query=" +
-                  encodeURIComponent(row.ean || row.name),
-              ),
+            entry.entries.length + " tuotetta · " + entry.frequency + " ostoa",
           ),
         ),
       );
+      group.ontoggle = () => {
+        if (group.open && group.children.length === 1)
+          group.append(stack(...entry.entries.map(card)));
+      };
+      rows.append(group);
     }
-    if (all.length > limit)
+    if (entries.length > limit)
       rows.append(
         btn("Näytä lisää", () => {
           limit += 40;
           refresh();
         }),
       );
-  };
+  }
   q.oninput = () => {
     limit = 40;
     refresh();
@@ -2073,16 +2324,19 @@ function resolveHistory() {
   body.append(
     summary,
     q,
-    checkBox("Vain yhdistämättömät", true, (v) => {
-      unresolved = v;
-      refresh();
-    }),
-    note(
-      "Yleisimmät ensin. S-kaupan haku lähettää vain valitun hakusanan tai viivakoodin.",
+    actions(
+      checkBox("Vain yhdistämättömät", false, (v) => {
+        unresolved = v;
+        q.oninput();
+      }),
+      checkBox("Ryhmittele tuotteet", false, (v) => {
+        grouped = v;
+        q.oninput();
+      }),
     ),
+    note("Useimmin ostetut ensin. Ryhmittely ei yhdistä viivakoodeja."),
     rows,
   );
-  foot.append(btn("Tuo tuotesivu", () => fromPage(null, refresh)));
   refresh();
 }
 function fromPage(row, refresh) {

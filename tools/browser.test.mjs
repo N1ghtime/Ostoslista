@@ -112,6 +112,12 @@ import {
   savedProduct,
   activity,
   inspectProducts,
+  exportPersonal,
+  readPersonal,
+  historyMatches,
+  groupedHistory,
+  productLink,
+  updateHistory,
 } from "../companion/personal.mjs";
 import {
   monday,
@@ -169,6 +175,94 @@ test("Purchase matching distinguishes absent and ambiguous codes and rejects oth
   assert.throws(() => savedProduct(page, "98765432"));
   assert.throws(() => savedProduct("<script>alert(1)</script>"));
   assert.equal(inspectProducts([testMilk], "X").missing(small), true);
+});
+test("Cumulative reports preserve earlier counts, add new rows and group sizes without merging IDs", () => {
+  const first = {
+    name: "Testi Maito 1 l",
+    count: 1,
+    ean: "12345678",
+    frequency: 8,
+    slug: "testi-maito",
+  };
+  const other = {
+    name: "Toinen Maito 500 ml",
+    count: 1,
+    ean: "12345679",
+    frequency: 3,
+  };
+  const report = updateHistory([first], [{ ...first, frequency: 5 }, other]);
+  assert.equal(report.added, 1);
+  assert.equal(report.updated, 0);
+  assert.equal(report.rows[0].frequency, 8);
+  assert.equal(updateHistory(report.rows, report.rows).updated, 0);
+  assert.equal(
+    updateHistory(report.rows, [{ ...first, frequency: 9 }]).updated,
+    1,
+  );
+  const stats = personal(report.rows, [testMilk]);
+  assert.equal(historyMatches(stats, "maito", true).length, 1);
+  assert.equal(historyMatches(stats, "12345678").length, 1);
+  assert.equal(groupedHistory(stats.rows)[0].frequency, 11);
+  assert.equal(groupedHistory(stats.rows)[0].entries.length, 2);
+  assert.equal(productLink({ ...first, slug: "../host" }), null);
+  assert.equal(
+    productLink(first),
+    "https://www.s-kaupat.fi/tuote/testi-maito/12345678",
+  );
+});
+test("Personal file enriches starter records, retains edits and rejects damaged imports", async () => {
+  const rows = [
+    {
+      name: "Vanha\nnimi",
+      ean: "12345678",
+      frequency: 7,
+      count: 9,
+      privateNote: "omit",
+    },
+  ];
+  const wire = await exportPersonal(
+    { products: [{ ...milk, ean: "12345678" }] },
+    rows,
+  );
+  assert.ok(!wire.includes("privateNote"));
+  const local = { products: [{ ...milk, name: "Oma nimi" }] };
+  const report = await readPersonal(JSON.parse(wire), local, initial());
+  assert.equal(report.next.products[0].ean, "12345678");
+  assert.equal(report.next.products[0].name, "Oma nimi");
+  assert.equal(report.history.rows[0].count, 1);
+  const idx = indexProducts(report.next.products);
+  activity({ history: report.history.rows }, idx);
+  assert.equal(rank(idx, "vanha")[0].name, "Oma nimi");
+  assert.equal(rank(idx, "vanha", { recipe: true }).length, 0);
+  assert.equal(
+    (
+      await readPersonal(
+        JSON.parse(wire),
+        { products: [{ ...milk, ean: "98765432" }] },
+        initial(),
+      )
+    ).conflicts,
+    1,
+  );
+  await assert.rejects(
+    readPersonal(JSON.parse(wire.replace("Vanha", "Vika")), local, initial()),
+  );
+  const duplicate = await exportPersonal(
+    {
+      products: [
+        { ...milk, ean: "12345678" },
+        { ...milk, sokId: "2", ean: "12345678" },
+      ],
+    },
+    [],
+  );
+  const conflict = await readPersonal(
+    JSON.parse(duplicate),
+    { products: [] },
+    initial(),
+  );
+  assert.equal(conflict.conflicts, 2);
+  assert.equal(conflict.next.products.length, 0);
 });
 test("Preference, purchase signal and mandatory claims", () => {
   const idx = indexProducts([testMilk, small]);

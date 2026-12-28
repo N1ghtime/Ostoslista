@@ -1,6 +1,7 @@
 import { createRequire } from "node:module";
 import assert from "node:assert/strict";
 import { server } from "./server.mjs";
+import { exportPersonal } from "../companion/personal.mjs";
 const { chromium } = createRequire(import.meta.url)("playwright");
 const srv = server({
   reader: async () => ({
@@ -227,6 +228,50 @@ try {
       .locator("main .row")
       .getByText("Banaani", { exact: true })
       .waitFor();
+    const personalFile = await exportPersonal(
+      {
+        products: [
+          {
+            name: "Testituote",
+            pack: "1 l",
+            sokId: "999999991",
+            ean: "12345678",
+          },
+        ],
+      },
+      [
+        { name: "Testinimike", ean: "12345678", frequency: 6 },
+        { name: "Mallinimike", ean: "11223344", frequency: 2 },
+      ],
+    );
+    await press("Asetukset");
+    const upload = page.waitForEvent("filechooser");
+    await press("Tuo luettelo");
+    await (
+      await upload
+    ).setFiles({
+      name: "sample.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(personalFile),
+    });
+    await press("Yhdistä luetteloon", modal());
+    await page.getByText("1 / 2 tuotetta yhdistetty luetteloon").waitFor();
+    await press("Oma tuoteluettelo");
+    await modal().getByLabel("Ryhmittele tuotteet").check();
+    await modal().getByText("1 tuotetta · 6 ostoa").waitFor();
+    await press("Sulje", modal());
+    await press("Ostoslista");
+    await press("Lisää tuotteita");
+    await modal().getByRole("searchbox").fill("Mallinimike");
+    await modal().getByText("Mallinimike", { exact: true }).click();
+    await press("Valitse vastaava tuote", modal());
+    await modal().getByRole("searchbox").fill("Testituote");
+    await modal().getByText("Testituote", { exact: true }).click();
+    await modal().getByText("Testituote", { exact: true }).waitFor();
+    await press("Valmis", modal());
+    await page.reload();
+    await press("Asetukset");
+    await page.getByText("2 / 2 tuotetta yhdistetty luetteloon").waitFor();
     assert.deepEqual(errors, []);
     console.log("Browser smoke OK");
   } catch (e) {

@@ -15,6 +15,18 @@ Open [Ostoslista](https://n1ghtime.github.io/Ostoslista/) in a permitted current
 
 ## Catalogue and shopping
 
+### Personal catalogue
+
+Use **Asetukset → Tuo luettelo** to open a personal catalogue JSON file. The **Tuo oma luettelo** preview shows additions, history updates and conflicting identifiers. Clear **Tuo myös ostohistoria ja ostokerrat** to import only products. Choose **Yhdistä luetteloon** to keep existing choices and merge products by SOK ID. The importer skips conflicting barcodes. It saves the previous catalogue and browser state locally in the same transaction. An ordinary full v2 catalogue file still replaces the entire catalogue.
+
+On the next export from S Group, choose **Tuo ZIP tai CSV → Ostot ja EAN-koodit**. Select the entries you want to keep, or use **Valitse kaikki hakutulokset** with the search field empty. Save with **Tallenna valitut**. Cumulative reports can overlap. The app keeps the larger purchase count for each barcode, falling back to the name only for records without a barcode. Imports of separate date ranges may therefore undercount purchases. Purchase counts influence sorting and never set the quantity to buy.
+
+Search the shopping list by product name, an earlier receipt name or a barcode. Unlinked entries appear under **Ostohistoria** when no product filters are active. Open a row to choose an eligible product. **Oma tuoteluettelo → Ryhmittele tuotteet** groups similar names across brands and sizes for browsing. Products retain their individual identities. **Yhdistä yleisimmät** walks through the most frequent unresolved entries. Choose **Ohita** to skip one. Saved product pages must match the expected barcode. Only the retailer link you open sends a product query or page request.
+
+**Vie oma luettelo** downloads an unencrypted personal file containing the product catalogue, purchase names and counts, barcodes, weight flags and available retailer page paths. Keep it private. The checksum detects damage. Lists, manual mappings and preferences are backed up separately through **Vie varmuuskopio**. Keep the private file and raw exports outside the repository.
+
+### Product maintenance
+
 - In **Asetukset → Ostohistoria → Oma tuoteluettelo**, review missing or ambiguous EANs. Choose **Yhdistä** for an explicit link or **Tuo tuotesivu** to review a saved S-kaupat product HTML file. The importer reads supported embedded product data without running page scripts. Following a search link opens the retailer with the displayed name or barcode.
 - Use **Huolla luetteloa** for inactive products, duplicate or missing codes and price maintenance. Select the store for price estimates. Favourites, past purchases, remembered choices, text, pack sizes and prices help rank eligible products. A required diet label excludes products without that declaration. Verify current packaging before relying on a label.
 - Stay in search to add multiple items. Swipe a list row left to remove it and use **Kumoa** to undo. A price subtotal can be incomplete. Checkout opens the retailer for final verification.
