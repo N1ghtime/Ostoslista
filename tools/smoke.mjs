@@ -32,6 +32,16 @@ try {
     await page.waitForSelector("h1");
     await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
     await page.reload();
+    await press("Aloitusopas");
+    await modal().getByText("1. Valitse tuotteet").waitFor();
+    await press("Valmis", modal());
+    await page
+      .getByText("Aloitusopas", { exact: true })
+      .first()
+      .waitFor({ state: "detached" });
+    await page.reload();
+    await page.waitForSelector("h1");
+    assert.equal(await page.getByText("Aloitusopas").count(), 0);
     await press("Ateriat");
     await press("Tuo resepti linkistä");
     await press("Perusainekset");
@@ -160,6 +170,7 @@ try {
     await page.context().setOffline(true);
     await page.reload();
     await page.getByText("Kevytmaito", { exact: true }).waitFor();
+    await page.locator(".offline").waitFor();
     await page.getByText("Testiateria", { exact: true }).first().waitFor();
     await shot("list");
     assert.equal(
@@ -170,6 +181,8 @@ try {
     );
     await page.context().setOffline(false);
     await press("Asetukset");
+    await page.getByText("Ostoslista 20.0", { exact: true }).waitFor();
+    await page.getByText(/Offline-käyttö: valmis/).waitFor();
     await press("Testaa selain");
     await press("Vertaa tallennustapoja");
     console.log(await page.getByText(/SQLite.*ms/).innerText());
@@ -184,9 +197,27 @@ try {
     await press("Ateria");
     await press("Valitse", modal());
     await page.getByText("1 ateriaa", { exact: false }).first().waitFor();
+    await press("Päivätavoitteet");
+    await modal().getByPlaceholder("Proteiini (g)").fill("70");
+    await press("Tallenna tavoitteet");
+    await page.getByText("Päivän ravintoarvot").click();
+    await page.getByText(/70 g/).first().waitFor();
     await shot("week");
     await press("Luo viikon ostoslista");
     await page.getByRole("heading", { name: /^Viikko / }).waitFor();
+    await press("Kauppatila");
+    await modal().locator(".tile").first().click();
+    await modal()
+      .getByText(/^1 \/ .* kerätty$/)
+      .waitFor();
+    await press("Kirjaa ostos", modal());
+    await modal().getByPlaceholder("Kuitin summa (€)").fill("5,50");
+    await press("Tallenna ostos");
+    await press("Hinnat ja kulut");
+    await modal()
+      .getByText(/Viikko 5,50/)
+      .waitFor();
+    await press("Sulje", modal());
     await press("Optimoi pakkaukset");
     await modal().getByLabel("Valintaperuste").selectOption("few");
     await press("Käytä valintaa", modal());

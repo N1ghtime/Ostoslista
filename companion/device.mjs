@@ -1,3 +1,5 @@
+import { spellingKey } from "./handwriting.mjs";
+import { database } from "./data.mjs";
 import {
   modal,
   el,
@@ -60,7 +62,7 @@ export async function recognize(file, s, index, map, done, pick) {
     p.textContent =
       "Tunnistus ei käynnistynyt. Tarkista asetusten mallit ja selain.";
   };
-  worker.onmessage = ({ data }) => {
+  worker.onmessage = async ({ data }) => {
     if (data.progress) {
       p.textContent = "Luetaan rivejä " + data.progress + " / " + data.total;
       return;
@@ -72,8 +74,20 @@ export async function recognize(file, s, index, map, done, pick) {
     }
     p.textContent =
       data.out.length + " ehdotusta · " + (data.ms / 1000).toFixed(1) + " s";
+    let collect = false;
     const entries = [],
-      checks = [];
+      checks = [],
+      samples = [];
+    body.append(
+      checkBox(
+        "Säilytä korjatut rivikuvat tällä laitteella",
+        false,
+        (v) => (collect = v),
+      ),
+      note(
+        "Valinnainen · enintään 100 rajattua näytettä. Kuvat eivät siirry varmuuskopioon tai yhteiselle listalle.",
+      ),
+    );
     body.append(
       split(
         btn("Valitse kaikki", () => checks.forEach((i) => (i.checked = true))),
@@ -84,7 +98,13 @@ export async function recognize(file, s, index, map, done, pick) {
     );
     for (const r of data.out) {
       const key = lower(r.raw),
-        name = input(s.spellings[key] || r.name, "Tuote tai ryhmä");
+        name = input(
+          s.spellings[key] || s.spellings[spellingKey(key)] || r.name,
+          "Tuote tai ryhmä",
+        );
+      const original = name.value,
+        originalCount = r.count;
+      if (s.spellings[key] || s.spellings[spellingKey(key)]) r.selected = true;
       let learn = false,
         picked;
       const box = checkBox(r.raw, r.selected, () => {}),
@@ -119,7 +139,13 @@ export async function recognize(file, s, index, map, done, pick) {
       entries.push(() => {
         if (!toggle.checked || !name.value.trim()) return null;
         const term = name.value.trim();
-        if (learn) s.spellings[key] = term;
+        if (learn) s.spellings[spellingKey(key) || key] = term;
+        if (
+          collect &&
+          r.box &&
+          (term !== original || r.count !== originalCount)
+        )
+          samples.push({ box: r.box, term, count: r.count });
         if (picked) return productRow(picked, r.count);
         const group = s.templates.find(
           (g) => !g.draft && lower(g.name) === lower(term),
@@ -147,6 +173,7 @@ export async function recognize(file, s, index, map, done, pick) {
             name,
             step(r.count, (n) => (r.count = n)),
           ),
+          r.section && el("small", "eyebrow", r.section),
           hint,
           pick &&
             btn(
@@ -171,8 +198,44 @@ export async function recognize(file, s, index, map, done, pick) {
     foot.append(
       btn(
         "Lisää valitut",
-        () => {
+        async () => {
           const rows = entries.map((f) => f()).filter(Boolean);
+          if (samples.length) {
+            try {
+              const db = await database(),
+                old = (await db.get("samples")) || [];
+              await image.decode();
+              for (const { box: b, term, count } of samples) {
+                const canvas = el("canvas");
+                canvas.width = Math.min(384, b.w);
+                canvas.height = Math.min(
+                  112,
+                  Math.ceil((b.h * canvas.width) / b.w),
+                );
+                canvas
+                  .getContext("2d")
+                  .drawImage(
+                    image,
+                    b.x,
+                    b.y,
+                    b.w,
+                    b.h,
+                    0,
+                    0,
+                    canvas.width,
+                    canvas.height,
+                  );
+                old.push({
+                  term,
+                  count,
+                  preview: canvas.toDataURL("image/jpeg", 0.78),
+                });
+              }
+              await db.put({ samples: old.slice(-100) });
+            } catch {
+              flash("Näytteiden tallennus epäonnistui.");
+            }
+          }
           close();
           return done(rows);
         },
@@ -256,4 +319,35 @@ export async function diagnostics() {
         " ms";
     }),
   );
+}
+
+export async function samplesView() {
+  const db = await database();
+  const samples = (await db.get("samples")) || [];
+  const { body, foot, close } = modal("Omat käsialanäytteet");
+  body.append(
+    note(
+      samples.length +
+        " / 100 · rajatut korjaukset säilyvät tässä selaimessa. Tunnistin käyttää muistettuja kirjoitusasuja. Kuvat eivät kouluta mallia automaattisesti.",
+    ),
+  );
+  for (const sample of samples.slice().reverse()) {
+    const img = el("img", "scan-preview");
+    img.src = sample.preview;
+    img.alt = sample.term;
+    body.append(div("box", img, note(sample.term + " × " + sample.count)));
+  }
+  if (samples.length)
+    foot.append(
+      btn(
+        "Poista kaikki näytteet",
+        async () => {
+          if (confirm("Poistetaanko kaikki paikalliset rivikuvat pysyvästi?")) {
+            await db.put({ samples: [] });
+            close();
+          }
+        },
+        "danger",
+      ),
+    );
 }

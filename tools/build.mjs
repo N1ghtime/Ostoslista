@@ -49,6 +49,19 @@ for (const f of [
 for (const f of ["sql-wasm.js", "sql-wasm.wasm"])
   await fs.copyFile("build/vendor/sql.js/dist/" + f, out + f);
 await fs.copyFile("build/vendor/sql.js/LICENSE", out + "sql-license.txt");
+const optionalHashes = {};
+for (const f of [
+  "detect.onnx",
+  "latin.onnx",
+  "chars.txt",
+  "words.txt",
+  "ort.wasm.min.mjs",
+  "ort-wasm-simd-threaded.wasm",
+  "ort-wasm-simd-threaded.mjs",
+])
+  optionalHashes[f] = createHash("sha256")
+    .update(await fs.readFile(out + f))
+    .digest("hex");
 const hash = createHash("sha256");
 for (const f of (await fs.readdir(out)).sort())
   hash.update(await fs.readFile(out + f));
@@ -56,10 +69,8 @@ const sw = await fs.readFile("companion/sw.js", "utf8");
 await fs.writeFile(
   out + "sw.js",
   sw
+    .replace("/*OPTIONAL*/{}", JSON.stringify(optionalHashes))
     .replace("__REVISION__", hash.digest("hex").slice(0, 16))
-    .replace(
-      "/*FILES*/[]",
-      JSON.stringify(files.filter((f) => f !== "sw.js" && f !== "ocr.mjs")),
-    ),
+    .replace("/*FILES*/[]", JSON.stringify(files.filter((f) => f !== "sw.js"))),
 );
 console.log("Built", out, products.length, "starter products");

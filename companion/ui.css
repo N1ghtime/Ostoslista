@@ -2,6 +2,26 @@
   box-sizing: border-box;
 }
 
+.tour .tile {
+  min-height: 76px;
+  font-size: 1.13rem;
+  touch-action: pan-y;
+}
+.tour progress,
+.day-meter progress {
+  width: 100%;
+  accent-color: #24945f;
+}
+.tour .tile[aria-pressed="true"] {
+  opacity: 0.64;
+  text-decoration: line-through;
+}
+.tour .tile .pic,
+.tour .tile .pic img {
+  width: 52px;
+  height: 52px;
+}
+
 .staple-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));

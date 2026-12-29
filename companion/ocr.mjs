@@ -1,3 +1,4 @@
+import { notebook, ink, quantity, spellingKey } from "./handwriting.mjs";
 import * as ort from "./ort.wasm.min.mjs";
 ort.env.wasm.numThreads = 1;
 ort.env.wasm.wasmPaths = new URL("./", import.meta.url).href;
@@ -104,7 +105,7 @@ async function read(img, box, model, chars, clean = false, extra = 0) {
     H = 48,
     W = Math.min(1600, Math.round((H * (w + 8 + extra)) / (h + 8))),
     width = Math.max(W, 320);
-  const p = pixels(
+  let p = pixels(
     img,
     Math.max(0, x - 4),
     Math.max(0, y - 4),
@@ -113,6 +114,14 @@ async function read(img, box, model, chars, clean = false, extra = 0) {
     W,
     H,
   );
+  if (typeof clean === "object") {
+    const slope = (y) =>
+      clean.first +
+      ((clean.last - clean.first) * (y - clean.top)) /
+        (clean.bottom - clean.top);
+    p = ink(p, W, H, slope(y), slope(y + h));
+    clean = false;
+  }
   const data = new Float32Array(width * H * 3);
   for (let i = 0; i < W * H; i++) {
     const a = p[4 * i],
@@ -164,6 +173,12 @@ const headers = [
   "KUIVAT",
   "JUOMAT",
   "KALA JA LIHA",
+  "LEIPÄTUOTTEET",
+  "KODINHOITO",
+  "HYGIENIA",
+  "HERKUT",
+  "MAUSTEET",
+  "PAKASTIMET",
   "MUUT",
 ];
 self.onmessage = async ({ data: file }) => {
@@ -176,9 +191,18 @@ self.onmessage = async ({ data: file }) => {
     )
       throw Error("Kuvan koko ei sovi tunnistukseen.");
     const chars = ["", ...(await load("./chars.txt")), " "],
-      words = await load("./words.txt");
+      words = [
+        ...new Set([
+          ...(await load("./words.txt")),
+          "ikaffe",
+          "kaurajuoma",
+          "kahvimaito",
+          "kahvikerma",
+        ]),
+      ];
     const detector = await session("detect"),
-      boxes = await detect(img, detector);
+      area = notebook(await detect(img, detector), img.width, img.height),
+      boxes = area.boxes;
     await detector.release();
     const model = await session("latin"),
       rows = [];
@@ -194,10 +218,26 @@ self.onmessage = async ({ data: file }) => {
       b.variants.some(
         (t) =>
           headers.includes(t) ||
+          (b.y < rows[0].y + b.h * 1.3 &&
+            /^[A-ZÄÖÅ]{2}/.test(t) &&
+            headers.some((h) => similarity(fold(h), fold(t)) >= 0.65)) ||
           (t === t.toUpperCase() &&
             headers.some((h) => similarity(fold(h), fold(t)) > 0.72)),
       ),
     );
+    // Recover abbreviated headings aligned with other columns.
+    for (const b of rows)
+      if (
+        !titles.includes(b) &&
+        titles.length >= 2 &&
+        titles.some((t) => Math.abs(t.y - b.y) < b.h * 1.1) &&
+        b.variants.some(
+          (v) =>
+            /^[A-ZÄÖÅ]{2}/.test(v) &&
+            headers.some((t) => similarity(fold(v), fold(t)) > 0.5),
+        )
+      )
+        titles.push(b);
     const out = [];
     for (const b of rows) {
       if (titles.includes(b) || (titles.length >= 2 && b.y + b.h < titles[0].y))
@@ -205,9 +245,9 @@ self.onmessage = async ({ data: file }) => {
       const raw = b.variants.find((t) => fold(t).length >= 2);
       if (!raw) continue;
       if (
-        titles.some((t) => Math.abs(t.y - b.y) < 0.55 * b.h) &&
-        raw === raw.toUpperCase() &&
-        headers.some((t) => similarity(raw, t) > 0.5)
+        titles.some((t) => Math.abs(t.y - b.y) < 1.1 * b.h) &&
+        /^[A-ZÄÖÅ]{2}/.test(raw) &&
+        headers.some((t) => similarity(fold(raw), fold(t)) > 0.5)
       )
         continue;
       const right = rows
@@ -228,41 +268,81 @@ self.onmessage = async ({ data: file }) => {
           await read(img, b, model, chars, false, extra),
           await read(img, b, model, chars, true, extra),
         );
-      let count =
-        Number(
-          b.variants
-            .map((t) => t.match(/(?<!\d)(\d{1,2})\s*[x×]?$/i)?.[1])
-            .find(Boolean) ||
-            (right &&
-              right.x - b.x - b.w < 1.6 * b.h &&
-              right.variants[0].match(/^(\d{1,3})[x×]?$/i)?.[1]),
-        ) || 1;
       const tight = { ...b, x: b.x + 3, y: b.y + 4, w: b.w - 6, h: b.h - 8 };
       if (tight.h > 4 && tight.w > 10)
         b.variants.push(
           await read(img, tight, model, chars, false, Math.max(0, extra)),
         );
-      if (count === 1)
-        count =
-          Number(b.variants.at(-1)?.match(/(?<!\d)(\d{1,2})\s*[x×]?$/i)?.[1]) ||
-          1;
+      const count = quantity(
+        b.variants,
+        right && right.x - b.x - b.w < 1.6 * b.h ? right.variants[0] : null,
+      );
       const normalize = (s) => fold(s).replace(/[äå]/g, "a").replace(/ö/g, "o");
-      const scores = words
-        .map((w) => [
-          w,
-          Math.max(
-            ...b.variants.map((v) => similarity(normalize(w), normalize(v))),
-          ),
-        ])
-        .sort((a, b) => b[1] - a[1]);
-      const confident =
+      const score = () =>
+        words
+          .map((w) => [
+            w,
+            Math.max(
+              ...b.variants.map((v) =>
+                Math.max(
+                  similarity(normalize(w), normalize(v)),
+                  /ff/.test(w) && /tt/.test(v)
+                    ? similarity(
+                        normalize(w),
+                        normalize(v).replace("tt", "ff"),
+                      ) - 0.04
+                    : 0,
+                ),
+              ),
+            ),
+          ])
+          .sort((a, b) => b[1] - a[1]);
+      let scores = score();
+      const sure = () =>
         scores[0][1] >= 0.66 &&
         scores[0][1] - scores[1][1] >= 0.055 &&
         fold(raw).length >= 3;
-      const name = confident
-        ? scores[0][0]
-        : raw.replace(/\d+\s*[x×]?$/i, "").trim();
+      if (!sure()) {
+        b.variants.push(
+          await read(img, b, model, chars, area, Math.max(0, extra)),
+        );
+        scores = score();
+      }
+      const normalized = normalize(raw);
+      const compound =
+        normalized.length >= 8 &&
+        scores[0][1] > 0.72 &&
+        scores[0][1] > scores[1][1] &&
+        normalize(scores[0][0]).startsWith(normalized.slice(0, 6)) &&
+        normalize(scores[1][0]).length <= normalized.length * 0.6;
+      const confident =
+        compound ||
+        sure() ||
+        (scores[0][1] >= 0.78 &&
+          scores[0][1] - scores[1][1] >= 0.035 &&
+          normalized.length >= 5);
+      const name = confident ? scores[0][0] : spellingKey(raw) || raw;
+      const section = titles
+        .filter((t) => t.y <= b.y && t.x <= b.x + b.w * 0.45)
+        .sort(
+          (a, c) => Math.abs(a.x - b.x) - Math.abs(c.x - b.x) || c.y - a.y,
+        )[0];
+      const sectionName =
+        section &&
+        headers
+          .slice()
+          .sort(
+            (x, y) =>
+              Math.max(
+                ...section.variants.map((v) => similarity(fold(y), fold(v))),
+              ) -
+                Math.max(
+                  ...section.variants.map((v) => similarity(fold(x), fold(v))),
+                ) || x.length - y.length,
+          )[0];
       out.push({
+        box: { x: b.x, y: b.y, w: b.w, h: b.h },
+        section: sectionName,
         raw,
         name: name === "konetiskitbl" ? "konetiskitabletit" : name,
         count,
@@ -273,6 +353,7 @@ self.onmessage = async ({ data: file }) => {
     img.close();
     self.postMessage({
       out,
+      area: { top: area.top, bottom: area.bottom },
       ms: performance.now() - start,
       heap: performance.memory?.usedJSHeapSize || null,
     });

@@ -366,6 +366,7 @@ export function validate(state) {
         (!x.frequency || integer(x.frequency)) &&
         (!x.ean || /^\d{8,14}$/.test(x.ean)),
     );
+  checkDaily(state);
   return state;
 }
 function fromEntry(e) {
@@ -530,7 +531,18 @@ export function merge(local, incoming, mode) {
         : { ...incoming[k], ...local[k] };
     for (const k of ["favorites", "diet", "recent"])
       s[k] = [...new Set([...(local[k] || []), ...(incoming[k] || [])])];
-    for (const k of ["pickup", "strategy", "staples", "learnEnabled"])
+    for (const k of [
+      "pickup",
+      "strategy",
+      "staples",
+      "learnEnabled",
+      "aisles",
+      "regulars",
+      "targets",
+      "dismissed",
+      "receipts",
+      "quotes",
+    ])
       if (incoming[k] != null && (prefer || s[k] == null)) s[k] = incoming[k];
     if (prefer && incoming.theme) s.theme = incoming.theme;
     s.lists.push(...incoming.lists.slice(incoming.withoutLists ? 1 : 0));
@@ -674,4 +686,82 @@ export function historyRows(s) {
       count: qty(Number(r[count])) ? Number(r[count]) : 1,
       ean: /^\d{8,14}$/.test(r[code]) ? r[code] : "",
     }));
+}
+
+export const macros = {
+  kcal: "Energia",
+  protein: "Proteiini",
+  carbohydrate: "Hiilihydraatit",
+  fat: "Rasva",
+};
+
+export const dateOK = (t) =>
+  typeof t === "string" &&
+  /^\d{4}-\d\d-\d\d$/.test(t) &&
+  Number.isFinite(Date.parse(t)) &&
+  new Date(t).toISOString().slice(0, 10) === t;
+export function events(data) {
+  check(Array.isArray(data) && data.length <= 50000);
+  return data.map(({ date, paid, unit }) => {
+    check(
+      dateOK(date) &&
+        [paid, unit].every(
+          (x) => x == null || (Number.isSafeInteger(x) && Math.abs(x) < 1e9),
+        ),
+    );
+    return {
+      date,
+      ...(paid != null ? { paid } : {}),
+      ...(unit != null ? { unit } : {}),
+    };
+  });
+}
+function checkDaily(s) {
+  if (s.quotes)
+    check(
+      Array.isArray(s.quotes) &&
+        s.quotes.length <= 30000 &&
+        s.quotes.every(
+          (q) =>
+            id(q.id) &&
+            typeof q.store === "string" &&
+            dateOK(q.date) &&
+            Number.isSafeInteger(q.cents) &&
+            q.cents > 0,
+        ),
+    );
+  for (const l of s.lists)
+    if (l.checked) check(Array.isArray(l.checked) && l.checked.every(id));
+  for (const k of ["aisles", "regulars"])
+    if (s[k] != null)
+      check(
+        Array.isArray(s[k]) &&
+          s[k].every((t) =>
+            k === "regulars" ? id(t) : typeof t === "string" && t.length <= 512,
+          ),
+      );
+  if (s.dismissed)
+    check(Object.entries(s.dismissed).every(([k, v]) => id(k) && dateOK(v)));
+  if (s.receipts) {
+    check(Array.isArray(s.receipts));
+    for (const r of s.receipts)
+      check(
+        dateOK(r.date) &&
+          Array.isArray(r.ids) &&
+          r.ids.every(id) &&
+          (r.paid == null ||
+            (Number.isSafeInteger(r.paid) && r.paid >= 0 && r.paid < 1e9)),
+      );
+  }
+  if (s.targets)
+    check(
+      Object.entries(s.targets).every(
+        ([k, v]) =>
+          Object.hasOwn(macros, k) &&
+          Number.isFinite(v) &&
+          v > 0 &&
+          v <= 100000,
+      ),
+    );
+  for (const row of s.history) if (row.events) events(row.events);
 }

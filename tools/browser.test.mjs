@@ -109,6 +109,145 @@ test("Reader limits origin, path, redirects, request size and output fields", as
   assert.equal(hits, 1);
 });
 
+import {
+  perPlate,
+  spending,
+  stale,
+  cheaper,
+  archivePrices,
+} from "../companion/daily.mjs";
+test("Store-specific price comparisons include whole packages and skip stale prices", () => {
+  const observed = new Date().toISOString();
+  const p = { ...milk, prices: [{ store: "X", observed, cents: 150 }] };
+  const q = { ...small, prices: [{ store: "X", observed, cents: 50 }] };
+  const products = new Map([
+    [p.sokId, p],
+    ["2", q],
+  ]);
+  const [option] = cheaper(p, 1, products, "X");
+  assert.equal(option.count, 2);
+  assert.equal(option.saved, 50);
+  assert.equal(cheaper(p, 1, products, "Y").length, 0);
+  q.prices[0].observed = "2020-01-01";
+  assert.ok(stale(q.prices[0]));
+  assert.equal(cheaper(p, 1, products, "X").length, 0);
+  assert.equal(
+    archivePrices(
+      initial(),
+      { products: [p] },
+      { products: [{ ...p, prices: [{ store: "X", observed, cents: 130 }] }] },
+    )[0].cents,
+    150,
+  );
+});
+test("Weekly and monthly totals separate receipt amounts and imported rows", () => {
+  const result = spending(
+    {
+      history: [
+        {
+          events: [
+            { date: "2025-12-30", paid: 230 },
+            { date: "2026-01-01", paid: 127 },
+          ],
+        },
+      ],
+      receipts: [{ date: "2026-01-01", ids: [], paid: 420 }],
+    },
+    "2026-01-01",
+  );
+  assert.deepEqual(result.history, { week: 357, month: 127 });
+  assert.deepEqual(result.manual, { week: 420, month: 420 });
+});
+test("Daily targets count a single portion per meal and weekly nutrition weights servings", () => {
+  const p = structuredClone(milk);
+  Object.assign(p.details.nutrition, { kcal: 40, carbohydrate: 5, fat: 1 });
+  const m = new Map([[p.sokId, p]]),
+    meal = { parts: [productRow(p)], batches: 1, base: 2, servings: 2 };
+  const arr = [meal, { ...meal, servings: 4 }];
+  const d = perPlate(arr, m);
+  assert.equal(d.protein, 22.5);
+  assert.equal(d.kcal, 300);
+  assert.equal(d.fat, 7.5);
+  assert.equal(d.carbohydrate, 37.5);
+  assert.equal(perPlate(arr, m, false).protein, 10);
+});
+
+import { events } from "../companion/data.mjs";
+import { suggestions, usageLog } from "../companion/daily.mjs";
+import { project, reconcile, receive } from "../companion/share.mjs";
+test("Dated purchases survive overlapping snapshots and repeats only appear when due", async () => {
+  const rows = purchaseHistory(
+    "PÄIVÄMÄÄRÄ;Tuotenimi;EAN-koodi;Ostetut tuotteet (paino/kpl);Yksikköhinta € verollinen;Ostot €\n" +
+      [1, 8, 15]
+        .map(
+          (d) =>
+            "2026-01-" +
+            String(d).padStart(2, "0") +
+            ";Maito;12345678;2;1,20;2,40",
+        )
+        .join("\n"),
+  );
+  assert.equal(rows[0].events.length, 3);
+  assert.equal(rows[0].events[0].paid, 240);
+  const state = initial();
+  state.history = updateHistory(rows, rows).rows;
+  const log = usageLog(personal(state.history, [testMilk]), state),
+    cart = { lines: [], pending: [] };
+  const due = () => suggestions(log, state, map, cart, "2026-01-22");
+  assert.equal(due()[0].gap, 7);
+  assert.equal(suggestions(log, state, map, cart, "2026-01-16").length, 0);
+  state.dismissed = { [milk.sokId]: "2026-01-24" };
+  assert.equal(due().length, 0);
+  state.dismissed = {};
+  cart.lines = [{ id: milk.sokId }];
+  assert.equal(due().length, 0);
+  assert.throws(() => events([{ date: "2026-02-31" }]));
+  assert.deepEqual(await readBackup(await backup(state)), state);
+});
+test("Shared resources are opt-in, merge per record and exclude private metadata", () => {
+  const s = initial();
+  const group = {
+    name: "Soup",
+    parts: [productRow(milk)],
+    icon: "A",
+    batches: 1,
+    base: 1,
+    servings: 1,
+    thumbnail: "data:image/jpeg;base64,YWJj",
+    url: "https://www.valio.fi/reseptit/testi/",
+  };
+  s.templates = [group];
+  s.week = { "2026-01-01": [group] };
+  s.preferences = { "s:test": "2" };
+  s.pantry = [{ id: "2", home: true, target: 2, have: 1 }];
+  assert.deepEqual(project(s, []), {});
+  const house = project(s, ["templates", "week", "preferences", "pantry"]);
+  assert.doesNotMatch(JSON.stringify(house), /thumbnail|valio|YWJj/);
+  const base = { house, list: s.lists[0] },
+    mine = structuredClone(base),
+    other = structuredClone(base);
+  mine.house.pantry[0].have = 2;
+  other.house.preferences["s:new"] = "3";
+  mine.list.items.push(productRow(milk));
+  other.list.items.push(productRow(small));
+  other.list.checked = ["2"];
+  const next = reconcile(base, mine, other);
+  assert.equal(next.conflict, false);
+  assert.equal(next.list.items.length, 2);
+  receive(s, s.lists[0], next);
+  assert.equal(s.templates[0].thumbnail, group.thumbnail);
+  assert.equal(s.preferences["s:new"], "3");
+  assert.equal(s.pantry[0].have, 2);
+  assert.deepEqual(s.lists[0].checked, ["2"]);
+  assert.throws(() => project(s, ["history"]));
+  assert.throws(() => project(s, ["spellings"]));
+  const a = structuredClone(next),
+    b = structuredClone(next);
+  a.list.items[0].count = 3;
+  b.list.items[0].count = 4;
+  assert.ok(reconcile(next, a, b).conflict);
+});
+
 test("Finnish baking ingredients and grated vegetables stay distinct from cheese", () => {
   const idx = indexProducts(
     [
@@ -861,4 +1000,41 @@ test("Pool equivalent sizes, exclude different products and commit reviewed pack
   assert.deepEqual(list.items, [productRow(q, 2)]);
   assert.equal(templates[0].parts[0].status, "buy");
   assert.equal(pools(list, products).length, 0);
+});
+
+import { reminderDue } from "../companion/release.mjs";
+import {
+  notebook,
+  ink,
+  quantity,
+  spellingKey,
+} from "../companion/handwriting.mjs";
+test("Local export reminder respects first use, snooze and export dates", () => {
+  const d = 86400000;
+  assert.equal(reminderDue({ started: d }, 14 * d), false);
+  assert.equal(reminderDue({ started: d }, 15 * d), true);
+  assert.equal(reminderDue({ started: d, snooze: 20 * d }, 16 * d), false);
+  assert.equal(reminderDue({ started: d, exported: 15 * d }, 28 * d), false);
+});
+test("Photo strip ignores background, corrects tilt and suppresses a grey grid", () => {
+  const rows = Array.from({ length: 6 }, (_, i) => ({
+    x: (i % 2) * 200,
+    y: 130 + Math.floor(i / 2) * 25 + (i % 2) * 4,
+    h: 20,
+    w: 70,
+  }));
+  const region = notebook([...rows, { x: 10, y: 0, w: 50, h: 20 }], 400, 300);
+  assert.deepEqual(region.boxes, rows);
+  assert.equal(region.first, 0.02);
+  const pixels = new Uint8ClampedArray(4 * 6 * 20).fill(230);
+  pixels.set([214, 214, 214, 255, 40, 44, 160, 255], 0);
+  const clean = ink(pixels, 6, 20, 0, 0);
+  assert.equal(clean[0], 255);
+  assert.ok(clean[4] < 60);
+});
+test("Quantities vote independently of learned spelling", () => {
+  assert.equal(quantity(["omena 3", "omena 2x", "omena 2"]), 2);
+  assert.equal(quantity(["päärynä"], "4×"), 4);
+  assert.equal(quantity(["omena"]), 1);
+  assert.equal(spellingKey("2x PÄÄRYNÄ"), spellingKey("päärynä 3 kpl"));
 });

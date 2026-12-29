@@ -119,7 +119,7 @@ export function purchaseHistory(text) {
   const head = lower(text.split("\n", 1)[0]);
   if (!/ostoskori|ean-koodi/.test(head)) return historyRows(text);
   const results = new Map();
-  let fields;
+  let fields, event;
   function add(name, n, ean = "", unit = "") {
     if (
       !name ||
@@ -141,6 +141,7 @@ export function purchaseHistory(text) {
       weight: unit === "KG" || !Number.isInteger(n),
     };
     rec.frequency++;
+    if (event) (rec.events ||= []).push(event);
     results.set(key, rec);
   }
   scan(text, (cells) => {
@@ -149,6 +150,21 @@ export function purchaseHistory(text) {
       return;
     }
     const get = (k) => cells[fields.indexOf(k)] || "";
+    const date = get("päivämäärä") || get("toimitus pvm").slice(0, 10);
+    const cents = (k) => {
+      const t = get(k).trim().replace(",", ".");
+      return /^-?\d{1,6}(?:\.\d+)?$/.test(t) ? Math.round(+t * 100) : undefined;
+    };
+    event =
+      /^\d{4}-\d\d-\d\d$/.test(date) &&
+      Number.isFinite(Date.parse(date)) &&
+      new Date(date).toISOString().startsWith(date)
+        ? {
+            date,
+            paid: cents("ostot €"),
+            unit: cents("yksikköhinta € verollinen"),
+          }
+        : null;
     if (fields.includes("ostoskori")) {
       for (const part of get("ostoskori").split("|")) {
         const m = part
