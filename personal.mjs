@@ -1,3 +1,4 @@
+import { events } from "./data.mjs";
 import { available, lower, price, net } from "./shop.mjs";
 import { catalogue, check, exportCatalogue } from "./data.mjs";
 export const historyKey = (row) => row.ean || lower(row.name);
@@ -207,6 +208,23 @@ export function updateHistory(previous, incoming) {
     const item = { ...old, ...row };
     if (old?.frequency || row.frequency)
       item.frequency = Math.max(old?.frequency || 0, row.frequency || 0);
+    if (row.events || old?.events) {
+      const seen = new Map(),
+        seq = new Map();
+      item.events = [];
+      for (const batch of [old?.events || [], row.events || []]) {
+        seq.clear();
+        for (const e of batch) {
+          const key = JSON.stringify([e.date, e.paid, e.unit]);
+          const n = (seq.get(key) || 0) + 1;
+          seq.set(key, n);
+          if (n > (seen.get(key) || 0)) {
+            item.events.push(e);
+            seen.set(key, n);
+          }
+        }
+      }
+    }
     if (!old) added++;
     else if (JSON.stringify(old) !== JSON.stringify(item)) updated++;
     records.set(key, item);
@@ -230,27 +248,31 @@ export function productLink(row) {
 }
 function cleanRows(rows) {
   check(Array.isArray(rows) && rows.length <= 100000);
-  return rows.map(({ name, ean, frequency, weight, slug }) => {
-    check(typeof name === "string");
-    name = name.replace(/\s+/g, " ").trim();
-    check(name && name.length <= 512 && !/[\x00-\x1f]/.test(name));
-    check(
-      ean == null ||
-        (typeof ean === "string" && /^(?:|\d{8}|\d{12,14})$/.test(ean)),
-    );
-    check(
-      frequency == null || (Number.isSafeInteger(frequency) && frequency > 0),
-    );
-    const row = {
-      name,
-      ean: ean || "",
-      count: 1,
-      frequency: frequency ?? 1,
-      weight: weight === true,
-    };
-    if (typeof slug === "string" && productLink({ slug, ean })) row.slug = slug;
-    return row;
-  });
+  return rows.map(
+    ({ name, ean, frequency, weight, slug, events: historyEvents }) => {
+      check(typeof name === "string");
+      name = name.replace(/\s+/g, " ").trim();
+      check(name && name.length <= 512 && !/[\x00-\x1f]/.test(name));
+      check(
+        ean == null ||
+          (typeof ean === "string" && /^(?:|\d{8}|\d{12,14})$/.test(ean)),
+      );
+      check(
+        frequency == null || (Number.isSafeInteger(frequency) && frequency > 0),
+      );
+      const row = {
+        name,
+        ean: ean || "",
+        count: 1,
+        frequency: frequency ?? 1,
+        weight: weight === true,
+      };
+      if (historyEvents) row.events = events(historyEvents);
+      if (typeof slug === "string" && productLink({ slug, ean }))
+        row.slug = slug;
+      return row;
+    },
+  );
 }
 export async function exportPersonal(c, rows, pickup) {
   const text = JSON.stringify({

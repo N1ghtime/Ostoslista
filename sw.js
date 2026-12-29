@@ -1,5 +1,22 @@
-const prefix='ostoslista:'+self.registration.scope,version=prefix+'d7852210c4174fc2',files=["apache-license.txt","app.mjs","app.webmanifest","bag.svg","data.mjs","device.mjs","editor.mjs","history.mjs","icon.svg","index.html","NOTICE.txt","ort-license.txt","personal.mjs","planner.mjs","recipes.mjs","share.mjs","shop.mjs","ui.css","ui.mjs","starter.txt"]
-self.addEventListener('install',e=>e.waitUntil(caches.open(version).then(c=>c.addAll(['./',...files]))))
+const prefix='ostoslista:'+self.registration.scope,version=prefix+'016bf0a1e8be8c60',files=["apache-license.txt","app.mjs","app.webmanifest","bag.svg","daily.mjs","data.mjs","device.mjs","editor.mjs","handwriting.mjs","history.mjs","icon.svg","index.html","NOTICE.txt","ocr.mjs","ort-license.txt","personal.mjs","planner.mjs","recipes.mjs","release.mjs","share.mjs","shop.mjs","ui.css","ui.mjs","starter.txt"]
+// Reuse previously installed recognition files only if this build expects identical bytes.
+const optionalHashes={"detect.onnx":"d2a7720d45a54257208b1e13e36a8479894cb74155a5efe29462512d42f49da9","latin.onnx":"b20bd37c168a570f583afbc8cd7925603890efbcdc000a59e22c269d160b5f5a","chars.txt":"3c0a8a79b612653c25f765271714f71281e4e955962c153e272b7b8c1d2b13ff","words.txt":"4ac3cede502e6dfb1eed17399a97bad269d7e646f58ad4f3f885a3ddafaad715","ort.wasm.min.mjs":"6ef726f355b791129f7ddf3f62e7877a16b9b777abe87004b8ab306e6b9cf265","ort-wasm-simd-threaded.wasm":"71aef04959c5c1b6de461b6538e2058e306610034a85aad2742d0c7fd4533fe4","ort-wasm-simd-threaded.mjs":"30dd851d9c00622940500f71ddd2ff8820c5cb65270816080175b958705385a8"}
+self.addEventListener('install',e=>e.waitUntil((async()=>{
+ const fresh=await caches.open(version)
+ await fresh.addAll(['./',...files])
+ for(const key of await caches.keys()){
+  if(!key.startsWith(prefix)||key===version)continue
+  const old=await caches.open(key)
+  for(const [name,expected] of Object.entries(optionalHashes)){
+   try{
+    const response=await old.match(name)
+    if(!response)continue
+    const bytes=await crypto.subtle.digest('SHA-256',await response.clone().arrayBuffer())
+    if(Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,'0')).join('')===expected)await fresh.put(name,response)
+   }catch{/* Optional assets can be reinstalled from settings. */}
+  }
+ }
+})()))
 self.addEventListener('message',e=>{if(e.data==='activate')self.skipWaiting()})
 self.addEventListener('activate',e=>e.waitUntil((async()=>{
  for(const key of await caches.keys())if(key.startsWith(prefix)&&key!==version)await caches.delete(key)

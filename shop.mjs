@@ -141,6 +141,7 @@ export function indexProducts(products) {
   return products.filter(available).map((p) => ({
     p,
     title: lower(p.name),
+    titleTokens: tokenize(p.name),
     words: tokenize(
       p.name +
         " " +
@@ -274,6 +275,28 @@ const ambiguous = new Set([
   "lastenateria",
   "suolainen",
 ]);
+const byName = new Intl.Collator("fi").compare;
+const rankOrder = (a, b) => b.score - a.score || byName(a.p.name, b.p.name);
+// Keep a sorted prefix for short result pages. Most later candidates need
+// only one comparison, even when a blank query matches the entire catalogue.
+function keepBest(rows, p, score, limit) {
+  if (limit <= 0) return;
+  const item = { p, score };
+  if (limit > 128) {
+    rows.push(item);
+    return;
+  }
+  if (rows.length === limit && rankOrder(rows[limit - 1], item) <= 0) return;
+  let low = 0,
+    high = rows.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (rankOrder(rows[mid], item) <= 0) low = mid + 1;
+    else high = mid;
+  }
+  rows.splice(low, 0, item);
+  if (rows.length > limit) rows.pop();
+}
 export function rank(
   index,
   query,
@@ -292,6 +315,7 @@ export function rank(
   for (const {
     p,
     title,
+    titleTokens,
     words,
     text,
     purchaseTerms = "",
@@ -321,7 +345,8 @@ export function rank(
     if (q && title === q) score += 150;
     for (const word of terms) {
       const exact = words.includes(word),
-        suffix = word.length >= 4 && words.some((w) => w.endsWith(word)),
+        suffix =
+          recipe && word.length >= 4 && words.some((w) => w.endsWith(word)),
         partial =
           text.includes(word) || (!recipe && purchaseTerms.includes(word));
       const equivalent =
@@ -363,7 +388,11 @@ export function rank(
     }
     if (recipe && !preferred && !compatible(words, text, p)) continue;
     const typo = score < 0 || (recipe && !preferred && !matched);
-    if (typo && (!allowTypo || !words.some((w) => near(terms[0], w)))) continue;
+    if (
+      typo &&
+      (ranked.length || !allowTypo || !words.some((w) => near(terms[0], w)))
+    )
+      continue;
     if (terms.length && title.startsWith(terms[0])) score += 6;
     {
       if (
@@ -428,17 +457,20 @@ export function rank(
       score -= 12;
     if (q && title === q) score += 40;
     // A close text match takes priority over an incidental brand or flavour.
-    if (canonical.length === 1 && tokenize(title).includes(canonical[0]))
+    if (
+      canonical.length === 1 &&
+      (titleTokens ?? tokenize(title)).includes(canonical[0])
+    )
       score += 9;
     if (recipe && row?.amount) {
       const size = net(p),
         need = measure(row.amount, row.unit);
       if (size?.unit === need.unit && size.amount === need.amount) score += 9;
     }
-    (typo ? fuzzy : ranked).push({ p, score });
+    keepBest(typo ? fuzzy : ranked, p, score, limit);
   }
   return (ranked.length ? ranked : fuzzy)
-    .sort((a, b) => b.score - a.score || a.p.name.localeCompare(b.p.name, "fi"))
+    .sort(rankOrder)
     .slice(0, limit)
     .map((r) => r.p);
 }
@@ -623,7 +655,11 @@ export function updateReviewed(list, sources, product, count) {
   if (product) list.items.push(productRow(product, count));
 }
 export function nutrition(g, map) {
-  let foods = 0,
+  let carbohydrate = 0,
+    fat = 0,
+    carbKnown = 0,
+    fatKnown = 0,
+    foods = 0,
     protein = 0,
     known = 0,
     kcal = 0,
@@ -644,6 +680,14 @@ export function nutrition(g, map) {
           ? value.amount * d.net
           : null;
     if (!amount) continue;
+    if (n.carbohydrate != null) {
+      carbKnown++;
+      carbohydrate += (amount * n.carbohydrate) / 100;
+    }
+    if (n.fat != null) {
+      fatKnown++;
+      fat += (amount * n.fat) / 100;
+    }
     if (n.protein != null) {
       known++;
       protein += (amount * n.protein) / 100;
@@ -653,7 +697,17 @@ export function nutrition(g, map) {
       kcal += (amount * n.kcal) / 100;
     }
   }
-  return { protein, known, foods, kcal, energy };
+  return {
+    protein,
+    known,
+    foods,
+    kcal,
+    energy,
+    carbohydrate,
+    fat,
+    carbKnown,
+    fatKnown,
+  };
 }
 export async function basket({ lines, pending }, map) {
   if (

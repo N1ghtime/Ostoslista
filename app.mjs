@@ -1,4 +1,20 @@
+import { setup, connectionLabel } from "./release.mjs";
+let onboarding, undoEdit;
 import {
+  everyday,
+  archivePrices,
+  stale,
+  quote,
+  costs,
+  targets,
+  nutritionView,
+} from "./daily.mjs";
+import {
+  portable,
+  project,
+  scopes,
+  reconcile,
+  receive,
   packList,
   unpackList,
   exchange,
@@ -104,15 +120,13 @@ import {
   nativeBackup,
   validate,
 } from "./data.mjs";
-import { recognize, installOcr, diagnostics } from "./device.mjs";
+import { recognize, installOcr, diagnostics, samplesView } from "./device.mjs";
 const main = document.querySelector("main"),
   nav = document.querySelector("nav"),
   camera = document.querySelector("#camera");
-let shared,
-  linked,
+let rooms = [],
   syncing = false,
   syncTimer,
-  syncStatus = "",
   incomingInvite;
 if (location.hash.startsWith("#koti=")) {
   incomingInvite = location.href;
@@ -151,7 +165,11 @@ function save() {
   return db
     .put({
       state: snap,
-      connection: shared ? { ...shared, index: s.lists.indexOf(linked) } : null,
+      connection: null,
+      connections: rooms.map(({ linked, ...room }) => ({
+        ...room,
+        index: s.lists.indexOf(linked),
+      })),
     })
     .then(() => {
       unsaved = false;
@@ -162,11 +180,22 @@ function save() {
     });
 }
 async function changed(msg) {
+  if (undoEdit?.saved) undoEdit = null;
+  else if (undoEdit) undoEdit.saved = true;
+  const l = current();
+  if (l.checked?.length) {
+    const amounts = new Map(totals(l, map).lines.map((x) => [x.id, x.count]));
+    l.checked = l.checked.filter(
+      (id) =>
+        amounts.has(id) &&
+        (!lastAmounts.has(l) || lastAmounts.get(l).get(id) === amounts.get(id)),
+    );
+  }
   await save();
   render();
   if (msg) flash(msg);
-  if (shared && linked && packList(linked) !== shared.base) {
-    syncStatus = "Odottaa lähetystä";
+  if (rooms.some(pendingSync)) {
+    for (const r of rooms) if (pendingSync(r)) r.status = "Odottaa lähetystä";
     clearTimeout(syncTimer);
     syncTimer = setTimeout(() => syncRoom(), 600);
   }
@@ -174,14 +203,50 @@ async function changed(msg) {
 async function start() {
   try {
     db = await database();
-    s = (await db.get("state")) || initial();
+    const saved = await db.get("state");
+    s = saved || initial();
+    onboarding = await setup(
+      db,
+      !saved,
+      render,
+      () => {
+        tab = 3;
+        render();
+        scrollTo(0, 0);
+      },
+      exportData,
+      () => camera.click(),
+    );
+    for (const event of ["online", "offline"])
+      window.addEventListener(event, networkStatus);
     c =
       (await db.get("catalogue")) ||
       (await (await fetch("./starter.txt")).json());
     validate(s);
-    shared = await db.get("connection");
-    linked = s.lists[shared?.index];
-    if (!linked) shared = null;
+    const legacy = await db.get("connection");
+    const connections =
+      (await db.get("connections")) ||
+      (legacy
+        ? [
+            {
+              ...legacy,
+              scope: [],
+              device: "Puhelin",
+              base: JSON.stringify({
+                list: unpackList(legacy.base),
+                house: {},
+              }),
+            },
+          ]
+        : []);
+    rooms = connections
+      .map((r) => ({
+        ...r,
+        linked: s.lists[r.index],
+        status: "Yhdistetään",
+        polled: 0,
+      }))
+      .filter((r) => r.linked);
     reindex();
     render();
     if (incomingInvite) shareDialog(incomingInvite);
@@ -192,10 +257,9 @@ async function start() {
         shareDialog(url);
       }
     });
-    if (shared) syncRoom();
+    if (rooms.length) syncRoom();
     setInterval(() => {
-      if (!document.hidden && navigator.onLine && linked === current())
-        syncRoom();
+      if (!document.hidden && navigator.onLine && rooms.length) syncRoom();
     }, 15000);
     window.addEventListener("online", () => syncRoom());
     document.addEventListener("visibilitychange", () => {
@@ -239,6 +303,17 @@ function setTheme() {
 theme.onchange = () => {
   if (s) setTheme();
 };
+async function exportData() {
+  saveBlob(await backup(s), "Ostoslista-" + when() + ".ostosweb");
+  await onboarding.exported();
+  render();
+}
+function networkStatus() {
+  for (const n of main.querySelectorAll(".network"))
+    n.textContent = connectionLabel();
+  const banner = main.querySelector(".offline");
+  if (banner) banner.hidden = navigator.onLine;
+}
 function render() {
   setTheme();
   nav.replaceChildren(
@@ -256,6 +331,24 @@ function render() {
     ),
   );
   main.replaceChildren([shopping, groups, weekView, settings][tab]());
+  main.prepend(el("p", "network warn offline", connectionLabel()));
+  networkStatus();
+  if (undoEdit && undoEdit.tab === tab)
+    main.prepend(
+      split(
+        note(undoEdit.label),
+        btn(
+          "Kumoa",
+          () => {
+            const action = undoEdit;
+            undoEdit = null;
+            action.restore();
+            return changed();
+          },
+          "tint",
+        ),
+      ),
+    );
   if (unsaved)
     main.prepend(
       warning("Tallennus kesken tai tila loppui. Vie varmuuskopio."),
@@ -296,9 +389,7 @@ function packLabel(p) {
     origin,
     d.organic ? "Luomu" : "",
     d.claims?.join(" "),
-    a ? fmt(a.cents / 100) + " € · " + a.observed.slice(0, 10) : "",
-    a?.unitCents ? fmt(a.unitCents / 100) + " €/" + a.basis : "",
-    sale(a) ? "Tarjous · " + a.terms : "",
+    a ? quote(p, s.store) : s.store ? "Hinta puuttuu" : "",
     a?.available === false ? "Ei saatavilla" : "",
   ]
     .filter(Boolean)
@@ -591,7 +682,9 @@ function picker({
 }
 function add(r) {
   const l = current(),
-    old = l.items.find((e) => e.id === r.id && e.id && e.explicit);
+    old = l.items.find(
+      (e) => e.id === r.id && e.id && e.explicit && e.confirmed,
+    );
   if (old && old.count + r.count <= 999) old.count += r.count;
   else l.items.push(r);
   return changed();
@@ -615,7 +708,19 @@ function search() {
     tool("plus", "Lisää tuotteita", q.onclick),
   );
 }
+function removeEntry(array, index, label) {
+  const [item] = array.splice(index, 1);
+  undoRemoval = null;
+  undoEdit = {
+    tab,
+    label,
+    restore() {
+      array.splice(index, 0, item);
+    },
+  };
+}
 function removeAt(list, collection, i) {
+  undoEdit = null;
   const [removed] = list[collection].splice(i, 1);
   undoRemoval = { list, collection, i, removed };
   return changed();
@@ -647,8 +752,38 @@ function quickPicks() {
     rail,
   );
 }
+function daily() {
+  return everyday({
+    s,
+    map,
+    stats,
+    index,
+    list: current(),
+    onClose: () => syncRoom(),
+    changed,
+    picture,
+    picker,
+  });
+}
+function priceWarning(cart) {
+  const offers = cart.lines.map((l) => price(map.get(l.id), s.store));
+  const old = offers.filter((a) => a && stale(a)).length,
+    missing = offers.filter((a) => !a).length;
+  return old || missing
+    ? warning(
+        [
+          old ? old + " vanhentunutta hintaa" : "",
+          missing ? missing + " puuttuvaa hintaa" : "",
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      )
+    : div("");
+}
+const lastAmounts = new WeakMap();
 function shopping() {
   const l = current(),
+    room = rooms.find((r) => r.linked === l),
     cart = totals(l, map);
   const rows = div("stack tight");
   l.items.forEach((r, i) => {
@@ -745,21 +880,25 @@ function shopping() {
       ),
     );
   }
+  lastAmounts.set(l, new Map(cart.lines.map((x) => [x.id, x.count])));
   const left = panel(
     split(
       div("grow", heading("S-ryhmä", l.title)),
       tool("share", "Jaa lista", () => shareDialog()),
       tool("edit", "Hallitse listoja", manageLists),
     ),
-    linked === l &&
+    room &&
       btn(
-        "Yhteinen lista · " + (syncStatus || "Yhdistetään"),
+        "Yhteinen lista · " +
+          (pendingSync(room) ? "Odottaa lähetystä" : room.status),
         () => shareDialog(),
         "tint",
         "share",
       ),
     search(),
+    onboarding.banner(),
     quickPicks(),
+    daily().ideas(),
     undoRemoval?.list === l &&
       split(
         note("Rivi poistettu"),
@@ -767,6 +906,7 @@ function shopping() {
           "Kumoa",
           () => {
             const u = undoRemoval;
+            undoEdit = null;
             undoRemoval = null;
             l[u.collection].splice(u.i, 0, u.removed);
             return changed();
@@ -784,8 +924,14 @@ function shopping() {
     div(
       "panel stack soft",
       title("Ostokset"),
+      btn("Hinnat ja kulut", () =>
+        costs({ s, map, stats, list: l, changed, picture, picker }),
+      ),
+      priceWarning(cart),
       s.pickup && bold("Nouto · " + s.pickup),
       s.store && note("Hinnat · " + s.store),
+      cart.lines.length > 0 &&
+        btn("Kauppatila", () => daily().shoppingMode(), "tint", "list"),
       btn("Kotivarasto", pantry),
       split(note("Tuotteita"), bold(cart.lines.length + " erilaista")),
       split(note("Pakkauksia"), bold(total + " kpl")),
@@ -876,7 +1022,10 @@ function manageLists() {
       tile(
         icon("list"),
         l.title,
-        l.items.length + l.groups.length + " riviä",
+        l.items.length +
+          l.groups.length +
+          " riviä" +
+          (rooms.some((r) => r.linked === l) ? " · Jaettu" : ""),
         () => {
           s.current = i;
           close();
@@ -899,6 +1048,7 @@ async function preview() {
         note("Vahvista myymälä ja noutoaika S-kaupoissa."),
       );
     if (s.store) body.append(note("Hinta-arvion lähde · " + s.store));
+    body.append(priceWarning(cart));
     const subtotal = cost(cart, map, s.store);
     if (subtotal.known)
       body.append(
@@ -943,6 +1093,7 @@ async function preview() {
             "grow",
             bold(v.name),
             note(v.count + " kpl"),
+            offer && note(quote(product, s.store)),
             el(
               "small",
               "",
@@ -1010,6 +1161,17 @@ async function preview() {
       ) {
         if (!remove && product !== original)
           learnChoice(row.term, product, remember);
+        if (remove) {
+          const before = clone(list);
+          undoRemoval = null;
+          undoEdit = {
+            tab,
+            label: "Tuote poistettu",
+            restore() {
+              Object.assign(list, before);
+            },
+          };
+        }
         updateReviewed(list, sources, remove ? null : product, count);
         await changed();
       }
@@ -1805,7 +1967,7 @@ function edit(original, mode = "new", idx = -1, copyConfirmed = false) {
           "Poista",
           () => {
             if (confirm("Poistetaanko ryhmä?")) {
-              s.templates.splice(idx, 1);
+              removeEntry(s.templates, idx, "Ryhmä poistettu");
               close();
               return changed();
             }
@@ -1837,7 +1999,13 @@ function settings() {
         )
       )
         return;
-      await db.put({ previousCatalogue: c, catalogue: updated });
+      const quotes = archivePrices(s, c, updated);
+      await db.put({
+        previousCatalogue: c,
+        catalogue: updated,
+        state: { ...s, quotes },
+      });
+      s.quotes = quotes;
       c = updated;
       reindex();
       render();
@@ -1854,12 +2022,7 @@ function settings() {
     }
   };
   const buttons = actions(
-    btn(
-      "Vie varmuuskopio",
-      async () =>
-        saveBlob(await backup(s), "Ostoslista-" + when() + ".ostosweb"),
-      "primary",
-    ),
+    btn("Vie varmuuskopio", exportData, "primary"),
     btn("Palauta", () =>
       choose(".ostosweb,.ostoslista,.gz", async (file) =>
         restore(await readBackup(file)),
@@ -1941,6 +2104,7 @@ function settings() {
         ),
         panel(
           title("Ostohistoria"),
+          btn("Vakio-ostokset", () => daily().editRegular()),
           note(
             stats.matched +
               " / " +
@@ -1953,7 +2117,7 @@ function settings() {
               guide(stats.rows.filter((e) => !e.product)),
             ),
           note(
-            "Oman luettelon tiedosto sisältää tuotteet ja ostokerrat. Tuo se toisella laitteella kohdassa Tuo luettelo.",
+            "Oman luettelon tiedosto sisältää tuotteet ja ostokerrat. Tiedosto sisältää myös saatavilla olevat ostopäivät ja hinnat. Säilytä se yksityisesti.",
           ),
           btn("Vie oma luettelo", async () =>
             saveBlob(
@@ -2094,18 +2258,26 @@ function settings() {
         ),
         panel(
           title("Käsialantunnistus"),
+          btn("Omat käsialanäytteet", samplesView),
           note(
             "Kuva käsitellään paikallisesti. Lataa mallit ennen käyttöä ilman verkkoa.",
           ),
           btn("Valmistele tunnistus", installOcr),
         ),
+        onboarding.status(),
       ),
     ),
   );
 }
 function manualProduct(seed = {}, existing, refresh) {
   editProduct(seed, existing, c, s.store, async (updated, p) => {
-    await db.put({ previousCatalogue: c, catalogue: updated });
+    const quotes = archivePrices(s, c, updated);
+    await db.put({
+      previousCatalogue: c,
+      catalogue: updated,
+      state: { ...s, quotes },
+    });
+    s.quotes = quotes;
     c = updated;
     if (!s.store && p.prices?.length === 1) s.store = p.prices[0].store;
     reindex();
@@ -2150,9 +2322,12 @@ function restore(incoming) {
           if (mode === "replace" && !confirm("Korvataanko nykyiset tiedot?"))
             return;
           const state = merge(s, incoming, mode);
-          if (shared) {
+          if (rooms.length) {
             check(!syncing, "Odota synkronoinnin päättymistä.");
-            check(!shared.owner, "Lopeta tai irrota jako ennen palautusta.");
+            check(
+              !rooms.some((r) => r.owner),
+              "Lopeta tai irrota jako ennen palautusta.",
+            );
             if (
               !confirm(
                 "Palautus irrottaa tämän laitteen yhteisestä listasta. Jatketaanko?",
@@ -2160,8 +2335,14 @@ function restore(incoming) {
             )
               return;
           }
-          await db.put({ previous: s, state, connection: null });
-          shared = linked = null;
+          await db.put({
+            previous: s,
+            state,
+            connection: null,
+            connections: [],
+          });
+          rooms = [];
+          undoEdit = null;
           undoRemoval = null;
           s = state;
           reindex();
@@ -2203,7 +2384,7 @@ async function importPersonal(file) {
       ),
     checkBox("Tuo myös ostohistoria ja ostokerrat", true, (v) => (include = v)),
     note(
-      "Ostokerrat eivät muuta listan määriä. Tiedot tallennetaan tähän selaimeen.",
+      "Ostohistoria voi sisältää ostopäivät ja hinnat. Tiedot tallennetaan tähän selaimeen.",
     ),
   );
   if (conflicts)
@@ -2228,6 +2409,7 @@ async function importPersonal(file) {
         const state = validate({
           ...s,
           history: rows,
+          quotes: archivePrices(s, c, next),
           pickup: usePickup ? pickup : s.pickup,
           store:
             usePickup && stores.includes(pickup)
@@ -2242,6 +2424,7 @@ async function importPersonal(file) {
         });
         c = next;
         s.history = rows;
+        s.quotes = state.quotes;
         s.store = state.store;
         s.pickup = state.pickup;
         reindex();
@@ -2280,7 +2463,7 @@ function history(rows, preview) {
     q,
     count,
     note(
-      "Ostokerrat eivät muuta lisättävää määrää. Tarkista painotuotteet erikseen.",
+      "Ostokerrat eivät muuta lisättävää määrää. Myös saatavilla olevat ostopäivät ja hinnat tallennetaan. Tarkista painotuotteet erikseen.",
     ),
     results,
   );
@@ -2868,11 +3051,12 @@ function weekView() {
             schedule(day, j),
           ),
           tool("close", "Poista ateria", () => {
-            week[day].splice(j, 1);
+            removeEntry(week[day], j, "Ateria poistettu");
             return changed();
           }),
         ),
       );
+    if (week[day]?.length) box.append(nutritionView(s, week[day], map));
     daysView.append(box);
   }
   const create = btn(
@@ -2899,6 +3083,14 @@ function weekView() {
             list.groups.length + " ateriaa · " + metrics.servings + " annosta",
           ),
           metricsView(metrics, false),
+          btn("Päivätavoitteet", () => targets(s, changed)),
+          list.groups.length > 0 && nutritionView(s, list.groups, map, false),
+          metrics.complete &&
+            metrics.servings > 0 &&
+            note(
+              "Pakkausten hinta / annos " +
+                euros(metrics.cents / metrics.servings),
+            ),
           note(
             "Hinta-arvio yhdistää pakkaukset. Tarkista kotona olevien tuotteiden riittävyys.",
           ),
@@ -3032,7 +3224,11 @@ function pantry() {
           split(
             bold(map.get(p.id)?.name || "Puuttuva tuote " + p.id),
             tool("close", "Poista varastosta", async () => {
-              s.pantry.splice(s.pantry.indexOf(p), 1);
+              removeEntry(
+                s.pantry,
+                s.pantry.indexOf(p),
+                "Tuote poistettu varastosta",
+              );
               show();
               await changed();
             }),
@@ -3092,67 +3288,105 @@ function pantry() {
   show();
 }
 
-async function syncRoom(force = false) {
+function snapshot(room) {
+  return { list: portable(room.linked), house: project(s, room.scope) };
+}
+function pendingSync(room) {
+  return JSON.stringify(snapshot(room)) !== room.base;
+}
+async function syncRoom(force = false, target) {
   if (
-    !shared ||
-    !linked ||
+    !rooms.length ||
     syncing ||
     unsaved ||
     (!force && document.querySelector("dialog[open]"))
   )
     return;
   syncing = true;
-  const session = shared;
-  const before = packList(linked),
-    previousRevision = session.revision,
-    oldStatus = syncStatus;
+  let redraw = false;
   try {
-    if (before !== session.base) {
+    for (const r of rooms) {
+      if (target && r !== target) continue;
+      if (
+        !force &&
+        !pendingSync(r) &&
+        r.linked !== current() &&
+        Date.now() - (r.polled || 0) < 60000
+      )
+        continue;
+      const old = r.status,
+        prev = r.revision;
       try {
-        const sent = await exchange(session, "PUT", linked);
-        session.revision = sent.revision;
-        session.base = before;
-      } catch (e) {
-        if (e.status !== 409) throw e;
-      }
-    }
-    if (before !== session.base || before === packList(linked)) {
-      const other = await exchange(session, "GET");
-      if (other) {
-        if (!force && document.querySelector("dialog[open]")) return;
-        if (
-          packList(linked) !== session.base &&
-          packList(linked) !== packList(other.list)
-        ) {
-          const saved = clone(linked);
-          saved.title = "Oma kopio · " + saved.title.slice(0, 200);
-          s.lists.push(saved);
-          flash(
-            "Samanaikaiset muutokset. Omat muutokset tallennettiin erilliseen listaan.",
-          );
+        r.polled = Date.now();
+        if (pendingSync(r)) {
+          const frozen = snapshot(r),
+            text = JSON.stringify(frozen);
+          try {
+            const sent = await exchange(
+              { ...r, payload: frozen.house },
+              "PUT",
+              frozen.list,
+            );
+            r.revision = sent.revision;
+            r.base = text;
+            r.author = r.device;
+          } catch (e) {
+            if (e.status !== 409) throw e;
+          }
         }
-        Object.assign(linked, other.list);
-        session.revision = other.revision;
-        session.base = packList(linked);
-        undoRemoval = null;
+        const other = await exchange(r, "GET");
+        if (other) {
+          if (!force && document.querySelector("dialog[open]")) continue;
+          check(
+            Object.keys(other.house).sort().join() ===
+              [...r.scope].sort().join(),
+            "Jaon sisältö on muuttunut. Tarkista sovellusversiot.",
+          );
+          const incoming = { list: other.list, house: other.house };
+          const merged = reconcile(JSON.parse(r.base), snapshot(r), incoming);
+          if (merged.conflict) {
+            await db.put({ previous: s });
+            const saved = clone(r.linked);
+            saved.title = "Oma kopio · " + saved.title.slice(0, 200);
+            s.lists.push(saved);
+            flash(
+              "Ristiriita. Lista kopioitiin ja aiempi tila säilyy asetuksissa.",
+            );
+          }
+          receive(s, r.linked, merged);
+          r.revision = other.revision;
+          r.base = JSON.stringify(incoming);
+          r.author = other.device;
+          undoEdit = null;
+          undoRemoval = null;
+          reindex();
+        }
+        r.status = pendingSync(r) ? "Odottaa lähetystä" : "Ajan tasalla";
+        if (pendingSync(r)) {
+          clearTimeout(syncTimer);
+          syncTimer = setTimeout(() => syncRoom(), 1200);
+        }
+      } catch (e) {
+        r.status =
+          e.status === 404
+            ? "Jako päättynyt"
+            : e.status === 429
+              ? "Odottaa vuoroa"
+              : e.message?.includes("suuri")
+                ? "Liian suuri"
+                : navigator.onLine
+                  ? "Päivitys epäonnistui"
+                  : "Odottaa yhteyttä";
+        if (force) flash(e.message);
+      } finally {
+        if (r.revision !== prev) await save();
+        redraw ||= old !== r.status || prev !== r.revision;
       }
     }
-    syncStatus =
-      session.base === packList(linked) ? "Ajan tasalla" : "Odottaa lähetystä";
-  } catch (e) {
-    syncStatus =
-      e.status === 404
-        ? "Jako päättynyt"
-        : e.status === 413
-          ? "Liian suuri"
-          : "Odottaa yhteyttä";
-    if (force) flash(e.message);
   } finally {
-    if (shared === session && session.revision !== previousRevision)
-      await save();
     syncing = false;
     if (
-      (oldStatus !== syncStatus || previousRevision !== session.revision) &&
+      redraw &&
       !document.querySelector("dialog[open]") &&
       document.activeElement?.tagName !== "INPUT"
     )
@@ -3203,22 +3437,51 @@ function shareDialog(invite = "") {
     );
     return;
   }
+  const shared = rooms.find((r) => r.linked === current());
+  const name = input(
+    shared?.device || rooms[0]?.device || "Puhelin",
+    "Laitteen nimi",
+  );
+  name.maxLength = 40;
+  const device = () => name.value.trim() || "Puhelin";
   body.append(
     title("Yhteinen ostoslista"),
     note(
-      "Kutsulinkin saaneet voivat lukea ja muokata listaa. Pidä linkki yksityisenä. Tiedot salataan tässä selaimessa ja poistetaan palvelusta 30 päivän kuluttua viimeisestä muutoksesta. Voit liittää yhden listan kerrallaan.",
+      "Kutsun saaja voi lukea ja muokata jaettuja tietoja. Pidä linkki yksityisenä. Tiedot salataan selaimessa ja poistuvat palvelusta 30 päivän kuluttua viimeisestä muutoksesta.",
     ),
     note(
-      "Jaossa ovat listan nimi, rivit ja ryhmät. Tuoteluettelo, kuvat, linkit ja ostohistoria jäävät laitteelle. Samanaikaiset muutokset säilytetään erillisenä kopiona.",
+      "Jaetaan listan nimi, rivit, ryhmät, keräysmerkinnät ja viimeksi muokanneen laitteen nimi. Kuvat, reseptilinkit, ostohistoria ja luettelo jäävät laitteelle.",
     ),
+    field("Laitteen nimi", name),
   );
+  if (rooms.length)
+    body.append(
+      el(
+        "details",
+        "",
+        el("summary", "", "Jaot · " + rooms.length),
+        ...rooms.map((r) =>
+          btn(r.linked.title + " · " + r.status, () => {
+            s.current = s.lists.indexOf(r.linked);
+            tab = 0;
+            close();
+            changed();
+            shareDialog();
+          }),
+        ),
+      ),
+    );
   if (shared) {
     const url = invitation(shared.key),
       fieldUrl = input(url, "Kutsulinkki");
     fieldUrl.readOnly = true;
     body.append(
-      bold(linked.title),
-      note(syncStatus),
+      bold(shared.linked.title),
+      note(
+        shared.status +
+          (shared.author ? " · Viimeksi muokannut " + shared.author : ""),
+      ),
+      note(shared.scope.map((k) => scopes[k]).join(" · ")),
       fieldUrl,
       actions(
         btn("Kopioi kutsu", async () => {
@@ -3230,79 +3493,153 @@ function shareDialog(invite = "") {
             navigator.share({ url, title: "Ostoslista" }),
           ),
         btn("Päivitä nyt", async () => {
-          await syncRoom(true);
+          shared.device = device();
+          await save();
+          await syncRoom(true, shared);
           close();
           render();
         }),
       ),
     );
-    if (invite && invite !== url)
-      body.append(
-        warning("Irrota nykyinen lista ennen liittymistä toiseen."),
-        note("Säilytä saamasi kutsulinkki."),
-      );
     const disconnect = async (remove) => {
       check(!syncing, "Odota synkronoinnin päättymistä.");
       if (
         !confirm(
           remove
-            ? "Poista yhteinen lista palvelusta kaikilta? Laitteille jäävät omat kopiot."
+            ? "Peru kutsu ja poista palvelinkopio kaikilta? Paikalliset kopiot säilyvät."
             : shared.owner
-              ? "Jos irrotat tämän laitteen, et voi enää poistaa palvelinkopiota. Jatketaanko?"
-              : "Lopeta yhteiskäyttö tällä laitteella?",
+              ? "Irrotuksen jälkeen et voi enää poistaa palvelinkopiota. Jatketaanko?"
+              : "Irrotetaanko tämä laite?",
         )
       )
         return;
-      if (remove) await exchange(shared, "DELETE");
-      shared = linked = null;
-      syncStatus = "";
-      close();
-      await changed();
+      syncing = true;
+      try {
+        if (remove && shared.status !== "Jako päättynyt")
+          await exchange(shared, "DELETE");
+        rooms = rooms.filter((r) => r !== shared);
+        close();
+        await changed();
+      } finally {
+        syncing = false;
+      }
     };
     foot.append(btn("Irrota tästä laitteesta", () => disconnect(false)));
     if (shared.owner)
       foot.append(btn("Lopeta jako", () => disconnect(true), "danger"));
-  } else {
-    const url = input(invite, "Liitä kutsulinkki", "url");
-    async function connect(join) {
-      if (syncing) return;
-      const session = {
-        key: join ? inviteKey(url.value) : secret(),
-        revision: 0,
-      };
-      if (!join) {
-        if (!confirm("Jaa vain nykyinen lista · " + current().title + "?"))
-          return;
-        session.owner = secret();
-      }
-      const local = current(),
-        initialText = packList(local);
-      syncing = true;
-      try {
-        const res = await exchange(session, join ? "GET" : "PUT", local);
-        if (join) {
-          s.lists.unshift(res.list);
-          s.current = 0;
-          tab = 0;
-        }
-        linked = join ? res.list : local;
-        shared = {
-          ...session,
-          base: join ? packList(linked) : initialText,
-          revision: res.revision,
-        };
-        syncStatus = "Ajan tasalla";
-        close();
-        await changed();
-        if (!join) shareDialog();
-      } finally {
-        syncing = false;
-      }
+  }
+  const url = input(invite, "Liitä kutsulinkki", "url"),
+    enabled = new Set();
+  const taken = (k) => rooms.some((r) => r.scope.includes(k));
+  async function connect(join) {
+    check(!syncing, "Odota synkronoinnin päättymistä.");
+    check(rooms.length < 8, "Enintään kahdeksan samanaikaista jakoa.");
+    const session = {
+      key: join ? inviteKey(url.value) : secret(),
+      device: device(),
+      revision: 0,
+      scope: [...enabled],
+    };
+    const known = rooms.find((r) => r.key === session.key);
+    if (known) {
+      s.current = s.lists.indexOf(known.linked);
+      tab = 0;
+      close();
+      return changed();
     }
+    if (!join) {
+      if (
+        !confirm(
+          "Jaetaanko " +
+            current().title +
+            " ja valitut lisätiedot? Myös tulevat muutokset jaetaan.",
+        )
+      )
+        return;
+      session.owner = secret();
+    }
+    const local = current(),
+      initialText = join
+        ? null
+        : { list: portable(local), house: project(s, session.scope) };
+    syncing = true;
+    try {
+      const res = await exchange(
+        { ...session, payload: initialText?.house },
+        join ? "GET" : "PUT",
+        initialText?.list,
+      );
+      let base = initialText;
+      if (join) {
+        session.scope = Object.keys(res.house);
+        check(
+          !session.scope.some(taken),
+          "Osa tiedoista on jo jaettu toisen listan kautta. Irrota aiempi jako ensin.",
+        );
+        base = { list: res.list, house: res.house };
+        const linked = clone(res.list);
+        if (session.scope.length) {
+          const fields = session.scope.map((k) => scopes[k]).join(", ");
+          if (
+            !confirm(
+              "Yhdistetäänkö ja jaetaanko myös tämän laitteen tiedot? " +
+                fields +
+                ". Myös tulevat muutokset jaetaan molempiin suuntiin. Ristiriidassa kutsun tiedot ovat ensisijaisia. Peruuta, jos et halua jakaa näitä tietoja.",
+            )
+          )
+            return;
+          const merged = reconcile(
+            { list: res.list, house: {} },
+            { list: res.list, house: project(s, session.scope) },
+            base,
+          );
+          await db.put({ previous: s });
+          receive(s, linked, merged);
+          reindex();
+        }
+        s.lists.unshift(linked);
+        s.current = 0;
+        tab = 0;
+      }
+      rooms.push({
+        ...session,
+        linked: join ? current() : local,
+        base: JSON.stringify(base),
+        revision: res.revision,
+        author: join ? res.device : session.device,
+        status: "Ajan tasalla",
+      });
+      close();
+      await changed();
+      if (!join) shareDialog();
+    } finally {
+      syncing = false;
+    }
+  }
+  if (!shared) {
     body.append(
-      url,
-      btn("Liity listalle", () => connect(true), invite ? "primary" : "tint"),
+      el(
+        "details",
+        "",
+        el("summary", "", "Jaa myös muita tietoja"),
+        note(
+          "Valitut tiedot yhdistyvät kaikilla kutsun hyväksyvillä laitteilla. Kukin tietoryhmä voi kuulua vain yhteen jakoon.",
+        ),
+        ...Object.entries(scopes).map(([k, t]) =>
+          taken(k)
+            ? note(t + " · jo jaettu")
+            : checkBox(t, false, (v) =>
+                v ? enabled.add(k) : enabled.delete(k),
+              ),
+        ),
+      ),
+    );
+    body.append(
       btn("Aloita jako", () => connect(false), invite ? "" : "primary"),
     );
   }
+  body.append(
+    url,
+    btn("Liity listalle", () => connect(true), invite ? "primary" : "tint"),
+  );
 }
