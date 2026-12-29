@@ -276,6 +276,27 @@ const ambiguous = new Set([
   "suolainen",
 ]);
 const byName = new Intl.Collator("fi").compare;
+const rankOrder = (a, b) => b.score - a.score || byName(a.p.name, b.p.name);
+// Keep a sorted prefix for short result pages. Most later candidates need
+// only one comparison, even when a blank query matches the entire catalogue.
+function keepBest(rows, p, score, limit) {
+  if (limit <= 0) return;
+  const item = { p, score };
+  if (limit > 128) {
+    rows.push(item);
+    return;
+  }
+  if (rows.length === limit && rankOrder(rows[limit - 1], item) <= 0) return;
+  let low = 0,
+    high = rows.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (rankOrder(rows[mid], item) <= 0) low = mid + 1;
+    else high = mid;
+  }
+  rows.splice(low, 0, item);
+  if (rows.length > limit) rows.pop();
+}
 export function rank(
   index,
   query,
@@ -446,10 +467,10 @@ export function rank(
         need = measure(row.amount, row.unit);
       if (size?.unit === need.unit && size.amount === need.amount) score += 9;
     }
-    (typo ? fuzzy : ranked).push({ p, score });
+    keepBest(typo ? fuzzy : ranked, p, score, limit);
   }
   return (ranked.length ? ranked : fuzzy)
-    .sort((a, b) => b.score - a.score || byName(a.p.name, b.p.name))
+    .sort(rankOrder)
     .slice(0, limit)
     .map((r) => r.p);
 }

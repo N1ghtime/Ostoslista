@@ -23,6 +23,16 @@ for (const size of [10000, 100000]) {
   const start = performance.now(),
     index = indexProducts(products),
     ms = performance.now() - start;
+  // Compare bounded pages to full stable sorting outside the timed samples.
+  if (size === 10000)
+    for (const query of ["", "a", "maito", "banaami"]) {
+      const all = rank(index, query, { store: "Testi", limit: Infinity });
+      for (const limit of [1, 41, 128])
+        assert.deepEqual(
+          rank(index, query, { store: "Testi", limit }),
+          all.slice(0, limit),
+        );
+    }
   const times = [];
   for (let i = 0; i < 4; i++)
     for (const query of [
