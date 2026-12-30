@@ -7,6 +7,13 @@
 /coverage/
 node_modules/
 
+# Generated files and local configuration left in pre-22 checkouts
+/.dart_tool/
+/.flutter-plugins-dependencies
+/android/
+/windows/
+*.iml
+
 # Local data and secrets
 .env*
 *.jks
