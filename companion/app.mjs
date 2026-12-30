@@ -1,4 +1,5 @@
 import { setup, connectionLabel } from "./release.mjs";
+import { readCatalogueFile, storeCatalogue } from "./catalogue-ui.mjs";
 let onboarding, undoEdit;
 import {
   everyday,
@@ -48,7 +49,6 @@ import {
   groupedHistory,
   productLink,
   exportPersonal,
-  readPersonal,
 } from "./personal.mjs";
 import {
   el,
@@ -112,7 +112,6 @@ import {
   blankList,
   initial,
   database,
-  catalogue,
   exportCatalogue,
   readBackup,
   merge,
@@ -1985,32 +1984,37 @@ function settings() {
   const pickup = input(s.pickup || "", "Noutomyymälän nimi");
   pickup.maxLength = 120;
   const importFile = () =>
-    choose(".json,application/json", async (file) => {
-      check(file.size < 134217728);
-      const raw = await file.text();
-      if (raw.slice(0, 256).includes("ostoslista-personal-v1"))
-        return importPersonal(JSON.parse(raw));
-      const updated = await catalogue(raw, c);
-      if (
-        !confirm(
-          "Ota käyttöön " +
-            updated.products.length +
-            " tuotetta? Nykyinen luettelo tallennetaan palautusta varten.",
+    choose(
+      ".json,.zip,application/json,application/zip,application/x-zip-compressed",
+      async (file) => {
+        const original = c,
+          rows = s.history;
+        const result = await readCatalogueFile(file, original, s);
+        if (!result) return;
+        check(c === original && s.history === rows, "Avaa tiedosto uudelleen.");
+        if (!result.replacement) return importPersonal(result);
+        const updated = result.replacement;
+        if (
+          !confirm(
+            "Ota käyttöön " +
+              updated.products.length +
+              " tuotetta? Nykyinen luettelo tallennetaan palautusta varten.",
+          )
         )
-      )
-        return;
-      const quotes = archivePrices(s, c, updated);
-      await db.put({
-        previousCatalogue: c,
-        catalogue: updated,
-        state: { ...s, quotes },
-      });
-      s.quotes = quotes;
-      c = updated;
-      reindex();
-      render();
-      flash("Luettelo päivitetty");
-    });
+          return;
+        const quotes = archivePrices(s, c, updated);
+        await storeCatalogue(db, {
+          previousCatalogue: c,
+          catalogue: updated,
+          state: { ...s, quotes },
+        });
+        s.quotes = quotes;
+        c = updated;
+        reindex();
+        render();
+        flash("Luettelo päivitetty");
+      },
+    );
   const undo = async () => {
     const old = await db.get("previousCatalogue");
     check(old, "Ei edellistä luetteloa.");
@@ -2065,6 +2069,9 @@ function settings() {
         ),
         panel(
           title("Tuoteluettelo"),
+          note(
+            "Tuo JSON-tiedosto tai koko ZIP-paketti. Osat luetaan yksi kerrallaan tällä laitteella.",
+          ),
           note("Kaupparyhmä · S-ryhmä"),
           bold(index.length + " valittavaa tuotetta"),
           field(
@@ -2354,12 +2361,7 @@ function restore(incoming) {
       ),
     );
 }
-async function importPersonal(file) {
-  const { next, history, conflicts, added, pickup } = await readPersonal(
-    file,
-    c,
-    s,
-  );
+function importPersonal({ next, history, conflicts, added, pickup, count }) {
   const { body, foot, close } = modal("Tuo oma luettelo");
   const original = c,
     oldRows = s.history;
@@ -2367,6 +2369,8 @@ async function importPersonal(file) {
     usePickup = !!pickup && !s.pickup;
   body.append(
     title(added + " uutta tuotetta"),
+    count > 1 &&
+      note("Kaikki " + count + " osaa tarkistettu. Yhdistä ne kerralla."),
     note(
       "Nykyiset tuotteet ja omat valinnat säilyvät. Täydennämme puuttuvat tuotetiedot, jos tunnus ja viivakoodi täsmäävät.",
     ),
@@ -2401,22 +2405,21 @@ async function importPersonal(file) {
       apply.disabled = true;
       try {
         const rows = include ? history.rows : s.history;
-        const stores = [
-          ...new Set(
-            next.products.flatMap((p) => (p.prices || []).map((a) => a.store)),
-          ),
-        ];
+        const stores = new Set();
+        for (const p of next.products)
+          for (const a of p.prices || []) stores.add(a.store);
         const state = validate({
           ...s,
           history: rows,
           quotes: archivePrices(s, c, next),
           pickup: usePickup ? pickup : s.pickup,
           store:
-            usePickup && stores.includes(pickup)
+            usePickup && stores.has(pickup)
               ? pickup
-              : s.store || (stores.length === 1 ? stores[0] : ""),
+              : s.store ||
+                (stores.size === 1 ? stores.values().next().value : ""),
         });
-        await db.put({
+        await storeCatalogue(db, {
           previousCatalogue: c,
           previous: s,
           catalogue: next,

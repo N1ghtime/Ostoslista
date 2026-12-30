@@ -2,6 +2,7 @@ import { createRequire } from "node:module";
 import assert from "node:assert/strict";
 import { server } from "./server.mjs";
 import { exportPersonal } from "../companion/personal.mjs";
+import { archive } from "./zip-fixture.mjs";
 const { chromium } = createRequire(import.meta.url)("playwright");
 const srv = server({
   reader: async () => ({
@@ -181,7 +182,7 @@ try {
     );
     await page.context().setOffline(false);
     await press("Asetukset");
-    await page.getByText("Ostoslista 20.0", { exact: true }).waitFor();
+    await page.getByText("Ostoslista 21.0", { exact: true }).waitFor();
     await page.getByText(/Offline-käyttö: valmis/).waitFor();
     await press("Testaa selain");
     await press("Vertaa tallennustapoja");
@@ -324,6 +325,63 @@ try {
     assert.equal(
       await page.getByPlaceholder("Noutomyymälän nimi").inputValue(),
       "Testinouto",
+    );
+    // Exercise the same picker in offline mode with a bad last part, then
+    // a valid ZIP. Only the single confirmed preview may reach IndexedDB.
+    await page.context().setOffline(true);
+    const part = await exportPersonal(
+      {
+        products: [
+          {
+            name: "ZIP-testi",
+            pack: "1 kpl",
+            sokId: "999999992",
+            ean: "87654321",
+          },
+        ],
+      },
+      [],
+    );
+    async function openPackage(last) {
+      const chooser = page.waitForEvent("filechooser");
+      await press("Tuo luettelo");
+      await (
+        await chooser
+      ).setFiles({
+        name: "test.zip",
+        mimeType: "application/zip",
+        buffer: archive([
+          ["Lisays-1-2.json", part],
+          ["Lisays-2-2.json", last],
+        ]),
+      });
+    }
+    await openPackage("invalid");
+    await modal().getByText("Nykyinen luettelo säilyi ennallaan.").waitFor();
+    await press("Valmis", modal());
+    await openPackage(personalFile);
+    await modal().getByText("1 uutta tuotetta", { exact: true }).waitFor();
+    await modal()
+      .getByText(/Kaikki 2 osaa/)
+      .waitFor();
+    await press("Yhdistä luetteloon", modal());
+    await page.locator("dialog[open]").first().waitFor({ state: "hidden" });
+    await page.reload();
+    await press("Lisää tuotteita");
+    await modal().getByRole("searchbox").fill("87654321");
+    await modal().getByText("ZIP-testi", { exact: true }).waitFor();
+    assert.equal(
+      await page.evaluate(async () => {
+        const { database } = await import("./data.mjs");
+        const db = await database();
+        try {
+          await db.put({ testRollback: 1, nonCloneable: () => {} });
+          return false;
+        } catch {
+          return (await db.get("testRollback")) === undefined;
+        }
+      }),
+      true,
     );
     assert.deepEqual(errors, []);
     console.log("Browser smoke OK");

@@ -34,6 +34,8 @@ import {
   readBackup,
 } from "../companion/data.mjs";
 import { purchaseHistory, zipSources } from "../companion/history.mjs";
+import { archive } from "./zip-fixture.mjs";
+import { prepareCatalogue } from "../companion/catalogue-import.mjs";
 const milk = {
   name: "Maito",
   pack: "1 l",
@@ -50,6 +52,120 @@ const index = indexProducts([
   { name: "Makaroni", pack: "400 g", sokId: "3" },
 ]);
 const map = new Map([[milk.sokId, milk]]);
+
+const zip = (entries) => new File([archive(entries)], "test.zip");
+test("A barcode conflict across ZIP parts excludes both new records", async () => {
+  const entries = [];
+  for (const sokId of ["1", "2"]) {
+    const product = { ...milk, sokId, ean: "12345678" };
+    entries.push([
+      sokId + ".json",
+      await exportPersonal({ products: [product] }, []),
+    ]);
+  }
+  const result = await prepareCatalogue(
+    zip(entries),
+    { products: [] },
+    initial(),
+  );
+  assert.equal(result.conflicts, 2);
+  assert.equal(result.added, 0);
+});
+test("Catalogue ZIP stages in sequence, preserves choices and merges history once", async () => {
+  const a = { ...milk, ean: "12345678" };
+  const b = { ...milk, sokId: "2", ean: "12345679" };
+  const c = { products: [{ ...a, name: "Oma" }] };
+  const state = initial(),
+    progress = [];
+  const history = [{ name: "Maito", ean: a.ean, frequency: 2 }];
+  const file = zip([
+    [
+      "data/Oma-2-2.json",
+      await exportPersonal({ products: [b] }, history, "Testi"),
+    ],
+    ["notes.txt", "skip"],
+    [
+      "data/Oma-1-2.json",
+      await exportPersonal({ products: [a] }, history),
+      true,
+    ],
+  ]);
+  const report = await prepareCatalogue(file, c, state, {
+    report: (x) => progress.push(x.fraction),
+  });
+  assert.equal(report.count, 2);
+  assert.equal(report.added, 1);
+  assert.equal(report.pickup, "Testi");
+  assert.equal(report.history.rows[0].frequency, 2);
+  assert.equal(report.next.products[0].name, "Oma");
+  assert.equal(progress[0], 0);
+  assert.equal(progress.at(-1), 1);
+  assert.ok(progress.includes(0.5));
+  assert.deepEqual(
+    progress,
+    [...progress].sort((a, b) => a - b),
+  );
+  assert.equal((await prepareCatalogue(file, report.next, state)).added, 0);
+  assert.equal(state.history.length, 0);
+  assert.equal(c.products.length, 1);
+});
+
+test("Cancelled or corrupt later parts cannot change the active catalogue", async () => {
+  const data = await exportPersonal({ products: [milk] }, []);
+  const c = { products: [] },
+    s = initial();
+  const first = ["Lisays-1-2.json", data];
+  const next = ["Lisays-2-2.json", data];
+  const controller = new AbortController();
+  await assert.rejects(
+    prepareCatalogue(zip([first, next]), c, s, {
+      signal: controller.signal,
+      report: ({ part }) => {
+        if (part === 2) controller.abort();
+      },
+    }),
+    { name: "AbortError" },
+  );
+  for (const entries of [
+    [first],
+    [first, first],
+    [["../bad.json", data]],
+    [["a.txt", data]],
+    [first, [next[0], data.replace("Maito", "Vika")]],
+    [first, [next[0], "{}"]],
+  ])
+    await assert.rejects(prepareCatalogue(zip(entries), c, s));
+  const raw = archive([first, next]);
+  const dir = raw.readUInt32LE(raw.length - 6);
+  for (const [index, value] of [
+    [dir + 16, 0],
+    [dir + 24, 1],
+    [dir + 24, 60 * 1024 * 1024],
+    [dir + 8, 1],
+  ]) {
+    const bad = Buffer.from(raw);
+    bad.writeUInt32LE(value, index);
+    await assert.rejects(prepareCatalogue(new File([bad], "bad.zip"), c, s));
+  }
+  assert.deepEqual(c, { products: [] });
+  assert.deepEqual(s, initial());
+});
+
+test("Single full catalogue keeps its replacement preview and CSV selection stays separate", async () => {
+  const data = await exportCatalogue({ products: [milk] });
+  const csv = [
+    "sok-gdpr-report/bonus_data/Ostot-raportti.csv",
+    "TUOTENIMI;EAN-koodi;Ostetut tuotteet (paino/kpl)\nTest;12345678;2",
+  ];
+  const file = zip([csv, ["products.json", data]]);
+  for (const source of [file, new File([data], "products.json")]) {
+    const result = await prepareCatalogue(source, { products: [] }, initial());
+    assert.equal(result.replacement.products[0].name, milk.name);
+  }
+  const sources = await zipSources(file);
+  assert.equal(sources.length, 1);
+  assert.equal((await sources[0].read())[0].ean, "12345678");
+});
 test("Reader limits origin, path, redirects, request size and output fields", async () => {
   const origin = "https://n1ghtime.github.io";
   const env = { RECIPE_LIMIT: { limit: async () => ({ success: true }) } };

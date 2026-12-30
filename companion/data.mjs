@@ -42,23 +42,33 @@ export const database = () =>
             const tx = db.transaction("files", "readwrite");
             tx.oncomplete = () => ok();
             tx.onabort = () => fail(tx.error || Error("Tallennus keskeytyi"));
-            for (const [k, v] of Object.entries(values))
-              tx.objectStore("files").put(v, k);
+            try {
+              for (const [k, v] of Object.entries(values))
+                tx.objectStore("files").put(v, k);
+            } catch (error) {
+              // Synchronous cloning errors must roll back earlier writes too.
+              tx.abort();
+              fail(error);
+            }
           }),
       });
     };
   });
-const sha = async (s) =>
-  Array.from(
-    new Uint8Array(
-      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)),
-    ),
-    (v) => v.toString(16).padStart(2, "0"),
+export async function sha(s) {
+  const bytes = new TextEncoder().encode(s);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  // Release large temporary byte buffers between parts on supporting browsers.
+  if (bytes.length >= 1024 * 1024) bytes.buffer.transfer?.(0);
+  return Array.from(new Uint8Array(digest), (v) =>
+    v.toString(16).padStart(2, "0"),
   ).join("");
-export async function catalogue(text, previous) {
+}
+export async function catalogue(text, previous, { fullOnly, progress } = {}) {
   check(text.length <= 134217728);
   const h = JSON.parse(text),
     full = h.version === 2 && h.mode === "full";
+  if (fullOnly)
+    check(full, "Luettelo-osan pitää olla täydellinen v2-tiedosto.");
   check(
     [1, 2].includes(h.version) &&
       Array.isArray(h.products) &&
@@ -92,6 +102,8 @@ export async function catalogue(text, previous) {
     pictures = new Map(),
     products = new Map(full ? [] : previous?.products.map((p) => [p.sokId, p]));
   for (const p of h.products) {
+    if (progress && !(ids.size % 512))
+      await progress(ids.size, h.products.length);
     check(
       id(p.sokId) &&
         !ids.has(p.sokId) &&

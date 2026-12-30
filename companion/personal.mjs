@@ -1,6 +1,6 @@
 import { events } from "./data.mjs";
 import { available, lower, price, net } from "./shop.mjs";
-import { catalogue, check, exportCatalogue } from "./data.mjs";
+import { catalogue, check, exportCatalogue, sha } from "./data.mjs";
 export const historyKey = (row) => row.ean || lower(row.name);
 export function personal(history, products, mappings = {}) {
   const byCode = new Map(),
@@ -280,82 +280,128 @@ export async function exportPersonal(c, rows, pickup) {
     history: cleanRows(rows),
     catalogue: await exportCatalogue(c),
   });
-  const hash = await checksum(text);
+  const hash = await sha(text);
   return JSON.stringify({
     format: "ostoslista-personal-v1",
     payload: text,
     hash,
   });
 }
-async function checksum(text) {
-  return Array.from(
-    new Uint8Array(
-      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)),
-    ),
-    (b) => b.toString(16).padStart(2, "0"),
-  ).join("");
-}
-export async function readPersonal(file, c, s) {
+export async function personalPart(file, progress) {
   check(
     file?.format === "ostoslista-personal-v1" &&
       typeof file.payload === "string" &&
-      (await checksum(file.payload)) === file.hash,
+      (await sha(file.payload)) === file.hash,
     "Tiedosto on puutteellinen tai vioittunut.",
   );
   const content = JSON.parse(file.payload);
-  check(
-    typeof content.catalogue === "string" &&
-      JSON.parse(content.catalogue).mode === "full",
-  );
+  check(typeof content.catalogue === "string");
   check(
     content.pickup == null ||
       (typeof content.pickup === "string" &&
         content.pickup.trim() &&
         content.pickup.length <= 120),
   );
-  const incoming = await catalogue(content.catalogue);
-  const products = new Map(c.products.map((p) => [p.sokId, p]));
-  const codes = new Map();
-  for (const p of [...c.products, ...incoming.products]) {
+  const { products } = await catalogue(content.catalogue, undefined, {
+    fullOnly: true,
+    progress,
+  });
+  return {
+    products,
+    history: cleanRows(content.history),
+    pickup: content.pickup,
+  };
+}
+
+// A single staging index for the entire import. Products already on the
+// device are shared by reference until a matching entry needs enrichment.
+export function stagePersonal(c, s) {
+  const products = new Map(),
+    codes = new Map();
+  const remember = (p) => {
     if (p.ean)
       codes.set(
         p.ean,
         codes.has(p.ean) && codes.get(p.ean) !== p.sokId ? null : p.sokId,
       );
-  }
-  let conflicts = 0;
-  for (const p of incoming.products) {
-    const old = products.get(p.sokId);
-    if (
-      p.ean === p.sokId ||
-      (codes.has(p.ean) && codes.get(p.ean) !== p.sokId) ||
-      (old?.ean && p.ean && old.ean !== p.ean)
-    ) {
-      conflicts++;
-      continue;
-    }
-    if (old) {
-      // Keep local edits when enriching a matching SOK ID with no conflicting EAN.
-      products.set(p.sokId, {
-        ...p,
-        ...old,
-        details: { ...p.details, ...old.details },
-        prices: old.prices?.length ? old.prices : p.prices,
-      });
-    } else {
-      products.set(p.sokId, p);
-    }
-    if (p.ean) codes.set(p.ean, p.sokId);
-  }
-  check(products.size <= 100000);
-  const history = updateHistory(s.history, cleanRows(content.history));
-  check(history.rows.length <= 100000);
-  const next = { products: [...products.values()] };
-  return {
-    next,
-    history,
-    pickup: content.pickup,
-    conflicts,
-    added: products.size - c.products.length,
   };
+  for (const p of c.products) {
+    products.set(p.sokId, p);
+    remember(p);
+  }
+  let conflicts = 0,
+    pickup,
+    rows = [];
+  function add(part) {
+    if (part.pickup) {
+      check(!pickup || pickup === part.pickup, "Osissa on eri noutomyymälät.");
+      pickup = part.pickup;
+    }
+    if (part.history?.length) {
+      rows = rows.length
+        ? updateHistory(rows, part.history).rows
+        : part.history;
+      check(rows.length <= 100000);
+    }
+    for (const p of part.products) remember(p);
+    for (const p of part.products) {
+      const old = products.get(p.sokId);
+      if (
+        p.ean === p.sokId ||
+        (codes.has(p.ean) && codes.get(p.ean) !== p.sokId) ||
+        (old?.ean && p.ean && old.ean !== p.ean)
+      ) {
+        conflicts++;
+        continue;
+      }
+      products.set(
+        p.sokId,
+        old
+          ? {
+              ...p,
+              ...old,
+              details: { ...p.details, ...old.details },
+              prices: old.prices?.length ? old.prices : p.prices,
+            }
+          : p,
+      );
+    }
+    check(products.size <= 100000);
+  }
+  function finish() {
+    // A conflicting barcode can arrive several parts after its first use.
+    // Restore any affected local record and discard ambiguous new ones.
+    if (conflicts) {
+      for (const p of c.products) {
+        const merged = products.get(p.sokId);
+        if (merged !== p && codes.get(merged.ean) === null) {
+          products.set(p.sokId, p);
+          conflicts++;
+        }
+      }
+      const localIds = new Set(c.products.map((p) => p.sokId));
+      for (const p of products.values()) {
+        if (!localIds.has(p.sokId) && codes.get(p.ean) === null) {
+          products.delete(p.sokId);
+          conflicts++;
+        }
+      }
+    }
+    const history = updateHistory(s.history, rows);
+    check(history.rows.length <= 100000);
+    return {
+      next: { products: [...products.values()] },
+      history,
+      pickup,
+      conflicts,
+      added: products.size - c.products.length,
+    };
+  }
+  return { add, finish };
+}
+
+export async function readPersonal(file, c, s) {
+  const staged = stagePersonal(c, s);
+  staged.add(await personalPart(file));
+  return staged.finish();
 }
