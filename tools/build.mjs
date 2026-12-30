@@ -5,27 +5,13 @@ const out = "build/site/";
 await fs.mkdir(out, { recursive: true });
 const files = await fs.readdir("companion");
 for (const f of files) await fs.copyFile("companion/" + f, out + f);
-const source = await fs.readFile("lib/catalogue.dart", "utf8");
-const products = source
-  .split("\n")
-  .filter((l) => /^\s*\((?:name|id):/.test(l))
-  .map((l) =>
-    Object.fromEntries(
-      Array.from(l.matchAll(/(name|pack|id|ean):\s*'([^']+)'/g), (m) => [
-        m[1] === "id" ? "sokId" : m[1],
-        m[2],
-      ]),
-    ),
-  );
+const { products } = JSON.parse(await fs.readFile(out + "starter.txt", "utf8"));
 if (
   products.length !== 43 ||
   products.some((p) => !p.name || !p.pack || !p.sokId)
 )
-  throw Error("Check native starter data");
-await fs.writeFile(out + "starter.txt", JSON.stringify({ products }));
-files.push("starter.txt");
-const assets =
-  process.env.OCR_INPUT || "android/app/src/main/assets/recognition";
+  throw Error("Check browser starter data");
+const assets = process.env.OCR_INPUT || "build/models";
 for (const [file, hash] of Object.entries({
   "detect.onnx":
     "d2a7720d45a54257208b1e13e36a8479894cb74155a5efe29462512d42f49da9",
@@ -40,6 +26,7 @@ for (const [file, hash] of Object.entries({
   await fs.writeFile(out + file, b);
 }
 await fs.copyFile("ocr/words.txt", out + "words.txt");
+files.push("words.txt");
 for (const f of [
   "ort.wasm.min.mjs",
   "ort-wasm-simd-threaded.wasm",
@@ -54,7 +41,6 @@ for (const f of [
   "detect.onnx",
   "latin.onnx",
   "chars.txt",
-  "words.txt",
   "ort.wasm.min.mjs",
   "ort-wasm-simd-threaded.wasm",
   "ort-wasm-simd-threaded.mjs",

@@ -29,7 +29,6 @@ import {
   catalogue,
   exportCatalogue,
   backup,
-  nativeBackup,
   merge,
   readBackup,
 } from "../companion/data.mjs";
@@ -905,7 +904,7 @@ test("S-kaupat raw DEFLATE, 5 and 15 products, unsupported and unresolved items"
     await assert.rejects(basket(cart, new Map()));
   }
 });
-test("Versioned native and browser backups, retained text, catalogue hash, delta mismatch", async () => {
+test("Versioned browser backups, retained text, catalogue hash, delta mismatch", async () => {
   const s = initial();
   s.lists[0].items.push(productRow(milk));
   s.templates.push({
@@ -916,8 +915,8 @@ test("Versioned native and browser backups, retained text, catalogue hash, delta
     batches: 1,
     parts: [ingredient("2 g pippuria")],
   });
-  assert.deepEqual(await readBackup(await backup(s)), s);
-  const restored = await readBackup(await nativeBackup(s, map));
+  const restored = await readBackup(await backup(s));
+  assert.deepEqual(restored, s);
   assert.equal(restored.lists[0].items[0].id, milk.sokId);
   assert.equal(restored.templates[0].parts[0].raw, "2 g pippuria");
   assert.equal(merge(s, restored, "local").templates.length, 1);
@@ -1153,4 +1152,136 @@ test("Quantities vote independently of learned spelling", () => {
   assert.equal(quantity(["päärynä"], "4×"), 4);
   assert.equal(quantity(["omena"]), 1);
   assert.equal(spellingKey("2x PÄÄRYNÄ"), spellingKey("päärynä 3 kpl"));
+});
+
+import { resolveRows } from "../companion/reading.mjs";
+import {
+  readDictionary,
+  dictionaryChanges,
+  correctedReading,
+  scanCount,
+} from "../companion/dictionary.mjs";
+test("Finnish count marks, raised counts and independent shopping columns", () => {
+  for (const sample of [
+    "maito x2",
+    "maito × 2",
+    "maito2x",
+    "2× maito",
+    "maito 2 kpl",
+  ]) {
+    assert.equal(quantity([sample]), 2);
+    assert.equal(spellingKey(sample), "maito");
+  }
+  assert.equal(quantity(["maito 1,5"]), 1);
+  const box = (x, y, text, w = 120, h = 32) => ({
+    x,
+    y,
+    w,
+    h,
+    variants: [text],
+  });
+  const titles = [
+    box(30, 0, "HEVI"),
+    box(300, 0, "MAITO"),
+    box(30, 160, "RUOAT"),
+  ];
+  const rows = [
+    ...titles,
+    box(20, 50, "omena"),
+    box(20, 90, "kurkku"),
+    {
+      ...box(150, 50, "4", 30, 80),
+      parts: [box(150, 50, "4x", 30), box(150, 90, "3x", 30)],
+    },
+    box(300, 50, "kerma"),
+    box(406, 25, "x2", 36, 19),
+    box(25, 210, "keitto"),
+    box(300, 212, "maito ?"),
+    box(314, 273, "(tai kerma)?"),
+  ];
+  const products = resolveRows(
+    rows,
+    titles,
+    ["omena", "kerma", "maito", "kurkku", "keitto"],
+    600,
+  );
+  assert.deepEqual(
+    products.filter((r) => r.selected).map((r) => [r.name, r.count]),
+    [
+      ["omena", 4],
+      ["kurkku", 3],
+      ["kerma", 2],
+    ],
+  );
+  assert.deepEqual(
+    products.slice(3).map((r) => r.note),
+    ["Ateriamuistio", "Epävarma merkintä", "Vaihtoehto"],
+  );
+  assert.equal(
+    resolveRows([titles[2], rows[8]], [titles[2]], ["keitto", "maito"], 600)[0]
+      .selected,
+    true,
+  );
+});
+test("Dictionary preview, corrections, conflicts and pack sizes stay local and survive backup", async () => {
+  const entry = {
+    term: "juoma",
+    sokId: milk.sokId,
+    corrections: ["juorna"],
+    piecesPerPack: 6,
+  };
+  const source = {
+    format: "ostoslista-dictionary-v1",
+    matches: [entry, { term: "muu", sokId: "999" }],
+  };
+  const dict = readDictionary(source, map);
+  assert.deepEqual(dict.missing, ["muu"]);
+  const s = initial();
+  s.preferences["s:juoma"] = "2";
+  assert.equal(dictionaryChanges(s, dict).conflicts, 1);
+  assert.equal(dictionaryChanges(s, dict).changes.preferences["s:juoma"], "2");
+  const next = { ...s, ...dictionaryChanges(s, dict, true).changes };
+  assert.equal(s.preferences["s:juoma"], "2");
+  const state = merge(
+    initial(),
+    await readBackup(await backup(next)),
+    "incoming",
+  );
+  const row = correctedReading({ raw: "juorna x12" }, state);
+  assert.equal(row.selected, true);
+  suggest(row, index, state.preferences, "", { shopping: true });
+  assert.equal(row.id, milk.sokId);
+  assert.equal(scanCount(12, row.id, state), 2);
+  assert.equal(scanCount(13, row.id, state), 3);
+  assert.equal(scanCount(12, "2", state), 12);
+  assert.equal(scanCount(2, row.id, state), 2);
+  assert.equal(
+    correctedReading({ raw: "juorna", note: "Vaihtoehto" }, state).selected,
+    false,
+  );
+  for (const invalid of [
+    { piecesPerPack: 1 },
+    { piecesPerPack: 1.5 },
+    { sokId: "bad" },
+    { corrections: ["__proto__"] },
+  ]) {
+    assert.throws(() =>
+      readDictionary({ ...source, matches: [{ ...entry, ...invalid }] }, map),
+    );
+  }
+  assert.throws(() => backup({ ...state, pieces: { bad: 2 } }));
+});
+test("Household goods and shopping synonyms use shopping mode, recipes keep food constraints", () => {
+  const items = indexProducts([
+    { name: "Shampoo", pack: "200 ml", sokId: "1", details: { food: false } },
+    { name: "Juustoraaste", pack: "100 g", sokId: "2" },
+  ]);
+  const r = { term: "shampoo" };
+  suggest(r, items, {});
+  assert.equal(r.id, null);
+  suggest(r, items, {}, "", { shopping: true });
+  assert.equal(r.id, "1");
+  const cheese = { term: "pitsajuusto" };
+  suggest(cheese, items, {}, "", { shopping: true });
+  assert.equal(cheese.id, "2");
 });

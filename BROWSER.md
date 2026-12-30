@@ -5,13 +5,27 @@ Open [Ostoslista](https://n1ghtime.github.io/Ostoslista/) in a permitted current
 ## Quick start
 
 1. Open **Asetukset → Testaa selain**. Check file download and import, paste and persistent storage on the managed device. Close and reopen the same URL. Private browsing and device policy can clear storage.
-2. **Tuo luettelo** reads the native v1 product list or checksummed v2 full or delta file. The browser limit is 128 MiB / 100,000 rows. Export the catalogue separately from your backup. The public starter is generated from the existing 43 native defaults. Store prices are dated observations.
+2. **Tuo luettelo** reads the legacy v1 product list or checksummed v2 full or delta file. The browser limit is 128 MiB / 100,000 rows. Export the catalogue separately from your backup. The public starter contains 43 products. Store prices are dated observations.
 3. **Ateriat → Tuo resepti linkistä** accepts a supported HTTPS link. Press **Tuo resepti**, confirm the base yield and select **Tarkista ainekset**. The public app sends the cleaned recipe URL to the reader when you request it. Cloudflare receives the usual connection metadata, including your IP address. The reader receives no lists, photos or product history. If a site refuses retrieval, paste ingredients or use **Tuo tiedosto** for saved HTML or an exported .resepti file.
 4. Tap a suggested product or the text-only row to search. Change the query to search all catalogue products. Choose **Muista valinta** to remember an explicit substitution. Confirm quantities, alternatives and any changes of unit. Use **Aseta paketit käsin** if the ingredient and pack units cannot be compared. Review dietary declarations on the actual product.
 5. Save the meal or add an independent shopping copy. Text-only rows can stay in the meal and list. In **Tarkista ostokset → Muokkaa**, change the count, replace a product or remove it. Editing a pooled total can move that quantity to a standalone list item. Saved templates stay unchanged. Resolve, exclude or mark pending items at home before transfer. Only active KPL items with SOK identifiers are transferred. The app does not order or pay for anything.
 6. **Asetukset → Ostohistoria → Tuo ZIP tai CSV** accepts an S Group export. Choose a report and tick individual products. The reader opens only the selected entry from the two supported paths and extracts product fields. An EAN can find a local product but cannot create a checkout identifier. Historical quantities are never repeated as new purchases automatically.
 7. For handwriting, use **Asetukset → Valmistele tunnistus** online before working offline if the app shows that recognition is unavailable. About 24 MB of additional assets are cached locally. Review the proposed words, spellings and quantities. A new picture is processed locally and discarded after review. Opting in to samples keeps up to 100 corrected row crops on this device. Review or delete these in settings. Samples stay outside backups and sharing. Corrections influence later matches. Collecting samples does not retrain the model.
-8. **Vie varmuuskopio** writes a private .ostosweb file with personal settings, lists, meals, the week plan, pantry and imported history. Export the catalogue separately. Sharing credentials are excluded. **Vie puhelinsovellukseen** writes the native .ostoslista format with lists, groups, preferences, spelling corrections and existing photos. Native exchange omits browser purchase history. Updated native builds preserve recipe metadata when multiplying or restoring groups. Editing native ingredients creates a new native group without that metadata. Older native versions can drop the extra fields. Keep a full browser backup. **Palauta** previews conflicts and lets you merge or replace. A local safety copy is saved in the same transaction. Export a separate copy before clearing site storage.
+8. **Vie varmuuskopio** writes a private .ostosweb file with personal settings, lists, meals, the week plan, pantry and imported history. Export the catalogue separately. Sharing credentials are excluded. **Palauta** can still import legacy .ostoslista files for migration. **Palauta** previews conflicts and lets you merge or replace. A local safety copy is saved in the same transaction. Export a separate copy before clearing site storage.
+
+### Private handwriting dictionary
+
+Import the catalogue first, then choose **Asetukset → Muistetut valinnat → Tuo sanakirja**. Review the product names and missing matches. Keep existing preferences or choose the imported ones on conflict. Missing or filtered products are skipped. Repeat the import after adding them. Remove individual choices, corrections or pack sizes in settings. Browser backups include these local settings.
+
+A dictionary is a UTF-8 JSON file up to 1 MiB with a maximum of 2,000 matches. Each term points to a catalogue SOK ID. The following example uses a fictitious ID.
+
+```json
+{"format":"ostoslista-dictionary-v1","matches":[{"term":"mehu","sokId":"987654321","corrections":["mebu"],"piecesPerPack":6}]}
+```
+
+Both optional fields apply to scans. A saved spelling corrects the recognised term. For a selected SKU with a piece count, a written number at least as large as one pack is treated as pieces and rounded up to whole packs. Smaller numbers count packs. Review and adjust the displayed pack count before adding. A different product uses its own pack rule.
+
+The scanner reads headings and nearby quantities. Mixed lists leave meal notes, alternatives and question marks unchecked for review, even with **Valitse kaikki**. Tap an individual checkbox to include one. A meal-only list can still use saved groups.
 
 ## Catalogue and shopping
 
@@ -74,7 +88,7 @@ Use Node 24, Python 3.10+ and tar. From the repository root run
 
 ```sh
 node tools/vendor.mjs
-python ocr/android_assets.py
+python ocr/assets.py
 node tools/build.mjs
 node tools/server.mjs
 ```
@@ -83,7 +97,7 @@ Open [the local app](http://127.0.0.1:4173/). Stop the process with Ctrl+C. The 
 
 The public reader lives separately in `reader/`. After testing any change to the shared parser, deploy with `wrangler deploy --config reader/wrangler.toml`. Check the Workers plan and target account first. The reader accepts JSON requests from the Pages origin, limits request rate, checks the recipe host and path, and returns the name, yield, ingredient text and total preparation time when available. The origin restriction is a browser control and does not authenticate callers. No persistent data store is configured. A change of domain requires updating the app endpoint and its content security policy.
 
-The web UI uses native browser JavaScript modules, service workers, IndexedDB and a dedicated ONNX Web worker. The Flutter apps retain their Dart and SQLite implementation. The starter selection, OCR assets and file contracts are shared. Browser pack arithmetic and ranking run independently, so cross-platform exchange and link tests are required when changing the formats. S-ryhmä is the sole active retailer. Recipe source domains do not change the shopping destination.
+The browser uses JavaScript modules, service workers, IndexedDB and a dedicated ONNX Web worker. S-ryhmä is the sole active retailer. Recipe source domains do not change the shopping destination.
 
 ## Recipe coverage
 
@@ -91,6 +105,6 @@ The generic reader supports Recipe JSON-LD arrays and graphs, section labels in 
 
 ## Verification and releases
 
-Run `node --test tools/browser.test.mjs` and `node tools/smoke.mjs` with Chrome and Playwright installed. The browser workflow builds the static site and exercises the mobile and desktop layouts on Windows. The existing Windows workflow also exports a synthetic browser backup, restores it in Flutter, verifies the S-kaupat payload and reads the native backup back in JavaScript. No household data is needed.
+Run `node --test tools/browser.test.mjs` and `node tools/smoke.mjs` with Chrome and Playwright installed. The browser workflow builds the static site and exercises the mobile and desktop layouts in Chrome on Linux. Run `node tools/scale.mjs` and `node tools/household.test.mjs` for the search benchmark and shared list checks. No household data is needed.
 
 Only reviewed static assets go on the separate gh-pages branch with .nojekyll. The private catalogue, source archives, browser profiles, photographs, exported files and local benchmark inputs must remain outside source control, site assets and CI logs. Publish the generated sw.js with its matching module set, verify the live revision and check an upgrade from the previous cached version. A managed Android phone still requires an on-device check for file exchange, camera permissions, storage retention, model memory and navigation to S-kaupat.

@@ -182,8 +182,40 @@ try {
     );
     await page.context().setOffline(false);
     await press("Asetukset");
-    await page.getByText("Ostoslista 21.0", { exact: true }).waitFor();
+    await page.getByText("Ostoslista 22.0", { exact: true }).waitFor();
     await page.getByText(/Offline-käyttö: valmis/).waitFor();
+    const dictionary = page.waitForEvent("filechooser");
+    await press("Tuo sanakirja");
+    await (
+      await dictionary
+    ).setFiles({
+      name: "dictionary.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(
+        JSON.stringify({
+          format: "ostoslista-dictionary-v1",
+          matches: [
+            {
+              term: "koetuote",
+              sokId: "110880850",
+              piecesPerPack: 6,
+              corrections: ["koelvote"],
+            },
+          ],
+        }),
+      ),
+    });
+    await press("Lisää valinnat", modal());
+    await page
+      .getByText(/6 kpl\/pakkaus/)
+      .first()
+      .waitFor();
+    await page.reload();
+    await press("Asetukset");
+    await page
+      .getByText(/6 kpl\/pakkaus/)
+      .first()
+      .waitFor();
     await press("Testaa selain");
     await press("Vertaa tallennustapoja");
     console.log(await page.getByText(/SQLite.*ms/).innerText());

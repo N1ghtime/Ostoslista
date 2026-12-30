@@ -8,4 +8,4 @@ Apache License 2.0. See apache-license.txt.
 https://github.com/RapidAI/RapidOCR
 https://github.com/PaddlePaddle/PaddleOCR
 https://huggingface.co/ogkalu/ppocr-v5-onnx
-Files staged with the existing Android asset checksums. No personal data is bundled.
+Files staged with pinned checksums. No personal data is bundled.

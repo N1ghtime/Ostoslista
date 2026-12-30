@@ -71,22 +71,27 @@ export function ink(p, w, h, topSlope, bottomSlope) {
   }
   return out;
 }
+// An x may precede or follow the number. Preserve decimal weights and pack labels.
+const tail = /(?<![\d.,])(?:[x×]\s*)?([1-9]\d{0,2})\s*(?:[x×]|kpl)?\s*$/i;
+const start = /^\s*([1-9]\d{0,2})\s*(?:[x×]|kpl\b)\s*(?=[a-zäöå])/i;
 export function quantity(texts, neighbor) {
   const votes = new Map();
-  for (const t of texts) {
-    const m =
-      t.match(/(?<![\d.,])([1-9]\d{0,2})\s*(?:[x×]|kpl)?\s*$/i) ||
-      t.match(/^\s*([1-9]\d{0,2})\s*(?:[x×]|kpl\b)\s*[a-zäöå]/i);
-    if (m) votes.set(+m[1], (votes.get(+m[1]) || 0) + 1);
+  for (const text of texts) {
+    const t = text.replace(/\s+[lI]0[x×]$/i, " 10x");
+    const m = t.match(tail) || t.match(start);
+    if (m)
+      votes.set(+m[1], (votes.get(+m[1]) || 0) + (/[×x]/i.test(m[0]) ? 2 : 1));
   }
-  const n = neighbor?.match(/^\s*([1-9]\d{0,2})\s*(?:[x×]|kpl)?\s*$/i)?.[1];
-  if (n) votes.set(+n, (votes.get(+n) || 0) + 1);
+  const n = neighbor?.match(
+    /^\s*[x×]?\s*([1-9]\d{0,2})\s*(?:[x×]|kpl)?\s*$/i,
+  )?.[1];
+  if (n) votes.set(+n, (votes.get(+n) || 0) + 2);
   return [...votes].sort((a, b) => b[1] - a[1])[0]?.[0] || 1;
 }
 export const spellingKey = (text) =>
   text
     .toLocaleLowerCase("fi")
     .trim()
-    .replace(/^\d+\s*[×x]\s*/, "")
-    .replace(/\s*\d+\s*(?:[x×]|kpl)?$/, "")
+    .replace(start, "")
+    .replace(tail, "")
     .trim();

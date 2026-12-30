@@ -1,3 +1,4 @@
+import { correctedReading, scanCount } from "./dictionary.mjs";
 import { spellingKey } from "./handwriting.mjs";
 import { database } from "./data.mjs";
 import {
@@ -64,7 +65,10 @@ export async function recognize(file, s, index, map, done, pick) {
   };
   worker.onmessage = async ({ data }) => {
     if (data.progress) {
-      p.textContent = "Luetaan rivejä " + data.progress + " / " + data.total;
+      p.textContent =
+        "Tunnistetaan tekstiä · " +
+        Math.floor((100 * data.progress) / data.total) +
+        " %";
       return;
     }
     worker.terminate();
@@ -90,41 +94,71 @@ export async function recognize(file, s, index, map, done, pick) {
     );
     body.append(
       split(
-        btn("Valitse kaikki", () => checks.forEach((i) => (i.checked = true))),
+        btn("Valitse kaikki", () =>
+          checks.forEach(({ toggle, note }) => {
+            if (!note) toggle.checked = true;
+          }),
+        ),
         btn("Poista valinnat", () =>
-          checks.forEach((i) => (i.checked = false)),
+          checks.forEach(({ toggle }) => (toggle.checked = false)),
         ),
       ),
     );
     for (const r of data.out) {
       const key = lower(r.raw),
-        name = input(
-          s.spellings[key] || s.spellings[spellingKey(key)] || r.name,
-          "Tuote tai ryhmä",
-        );
+        reading = correctedReading(r, s);
+      const name = input(reading.term, "Tuote tai ryhmä");
       const original = name.value,
         originalCount = r.count;
-      if (s.spellings[key] || s.spellings[spellingKey(key)]) r.selected = true;
+      r.selected = reading.selected;
       let learn = false,
         picked;
       const box = checkBox(r.raw, r.selected, () => {}),
         toggle = box.querySelector("input");
-      checks.push(toggle);
-      const hint = note("");
+      checks.push({ toggle, note: r.note });
+      const hint = note(""),
+        conversion = note(""),
+        controls = div("line");
+      let manual = false;
+      function setCount(id) {
+        const packs = scanCount(originalCount, id, s);
+        if (!manual) {
+          r.count = packs;
+          controls.replaceChildren(
+            step(packs, (n) => {
+              manual = true;
+              r.count = n;
+              conversion.textContent = "";
+            }),
+          );
+        }
+        conversion.textContent =
+          manual || packs === originalCount
+            ? ""
+            : originalCount +
+              " kpl · " +
+              s.pieces[id] +
+              " kpl/pakkaus → " +
+              packs +
+              " pakkausta";
+      }
       function preview() {
         const term = name.value.trim();
         if (!term) {
+          setCount(null);
           hint.textContent = "";
           return;
         }
         if (
           s.templates.some((g) => !g.draft && lower(g.name) === lower(term))
         ) {
+          setCount(null);
           hint.textContent = "Tallennettu ryhmä";
           return;
         }
         const row = { term };
-        suggest(row, index, s.preferences, s.store);
+        suggest(row, index, s.preferences, s.store, { shopping: true });
+        setCount(row.id);
         hint.textContent = row.id
           ? (row.confirmed ? "Valittu · " : "Tarkista ehdotus · ") +
             map.get(row.id).name
@@ -143,7 +177,7 @@ export async function recognize(file, s, index, map, done, pick) {
         if (
           collect &&
           r.box &&
-          (term !== original || r.count !== originalCount)
+          (term !== original || (manual && r.count !== originalCount))
         )
           samples.push({ box: r.box, term, count: r.count });
         if (picked) return productRow(picked, r.count);
@@ -158,7 +192,7 @@ export async function recognize(file, s, index, map, done, pick) {
           return null;
         }
         const e = productRow({ name: term, sokId: null }, r.count);
-        suggest(e, index, s.preferences, s.store);
+        suggest(e, index, s.preferences, s.store, { shopping: true });
         return e;
       });
       body.append(
@@ -168,11 +202,9 @@ export async function recognize(file, s, index, map, done, pick) {
             box,
             el("small", "badge", r.selected ? "Tunnistettu" : "Tarkista"),
           ),
-          div(
-            "line",
-            name,
-            step(r.count, (n) => (r.count = n)),
-          ),
+          div("line", name, controls),
+          conversion,
+          r.note && note(r.note + " · ei valittu automaattisesti"),
           r.section && el("small", "eyebrow", r.section),
           hint,
           pick &&
@@ -180,10 +212,12 @@ export async function recognize(file, s, index, map, done, pick) {
               "Valitse luettelosta",
               () =>
                 pick({
+                  shopping: true,
                   row: { term: name.value },
                   term: name.value,
                   onPick: (product) => {
                     picked = product;
+                    setCount(product.sokId);
                     name.value = product.name;
                     hint.textContent = "Oma valinta · " + product.name;
                     toggle.checked = true;

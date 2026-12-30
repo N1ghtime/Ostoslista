@@ -1,5 +1,5 @@
 import { recipeURL } from "./recipes.mjs";
-import { lower, net, purchase, productRow } from "./shop.mjs";
+import { lower, productRow } from "./shop.mjs";
 export function check(ok, msg = "Tarkista tiedoston sisältö ja versio.") {
   if (!ok) throw Error(msg);
 }
@@ -362,6 +362,15 @@ export function validate(state) {
   }
   for (const k of ["preferences", "spellings"])
     check(state[k] && typeof state[k] === "object" && !Array.isArray(state[k]));
+  if (state.pieces !== undefined) {
+    check(
+      state.pieces &&
+        typeof state.pieces === "object" &&
+        !Array.isArray(state.pieces),
+    );
+    for (const [k, n] of Object.entries(state.pieces))
+      check(id(k) && integer(n) && n >= 2 && n <= 999);
+  }
   for (const [k, v] of Object.entries(state.preferences))
     check(label(k) && id(v));
   for (const [k, v] of Object.entries(state.spellings))
@@ -537,7 +546,7 @@ export function merge(local, incoming, mode) {
       (x) => x.ean || lower(x.name),
     );
     s.pantry = combine(local.pantry, incoming.pantry, (x) => x.id);
-    for (const k of ["week", "links", "learning"])
+    for (const k of ["week", "links", "learning", "pieces"])
       s[k] = prefer
         ? { ...local[k], ...incoming[k] }
         : { ...incoming[k], ...local[k] };
@@ -572,90 +581,6 @@ function gzip(text) {
   return new Response(
     new Blob([text]).stream().pipeThrough(new CompressionStream("gzip")),
   ).blob();
-}
-export function nativeBackup(s, map) {
-  const data = [];
-  const add = (r) => data.push(JSON.stringify(r));
-  const group = (g) => {
-    const parts = g.parts
-      .filter((r) => r.status === "buy")
-      .map((r) => {
-        const p = map.get(r.id),
-          value = purchase(r, { ...g, batches: 1 }, p),
-          usage = value?.usage;
-        if (
-          value &&
-          usage &&
-          !p.details?.net &&
-          value.count * g.batches <= 999 &&
-          usage.amount === value.count * (net(p)?.amount || 0)
-        )
-          return { name: p.name, id: p.sokId, count: value.count };
-        if (
-          !value ||
-          value.count * g.batches > 999 ||
-          (usage &&
-            (!p.details?.net || usage.unit === "kpl" || !integer(usage.amount)))
-        )
-          return { name: r.raw, id: null, count: 1 };
-        return {
-          name: p.name,
-          id: r.id,
-          count: value.count,
-          ...(usage ? { used: usage.amount, measure: usage.unit } : {}),
-        };
-      });
-    check(parts.length, "Ryhmällä ei ole ostettavia aineksia.");
-    return {
-      name: g.name,
-      icon: g.icon,
-      batches: g.batches,
-      servings: g.servings,
-      parts,
-      recipeV1: JSON.stringify(g),
-    };
-  };
-  const photos = s.lists.filter((l) => l.photo).length;
-  add({
-    format: "ostoslista",
-    version: 1,
-    history: true,
-    photos: !!photos,
-    createdUtc: new Date().toISOString(),
-    counts: {
-      templates: s.templates.length,
-      preferences: Object.keys(s.preferences).length,
-      spellings: Object.keys(s.spellings).length,
-      lists: s.lists.length,
-      photos,
-    },
-  });
-  add({
-    type: "settings",
-    values: {
-      current: s.current + 1,
-      packs: s.packs,
-      ...(s.store ? { store: s.store } : {}),
-    },
-  });
-  for (const type of ["preferences", "spellings"])
-    add({ type, values: s[type] });
-  s.templates.forEach((g, i) =>
-    add({ type: "template", id: i + 1, group: group(g) }),
-  );
-  s.lists.forEach((l, i) => {
-    add({
-      type: "list",
-      title: l.title,
-      id: i + 1,
-      updatedMicros: Date.now() * 1000,
-      items: l.items.map((r) => ({ name: r.term, count: r.count, id: r.id })),
-      groups: l.groups.map(group),
-    });
-    if (l.photo) add({ type: "photo", listId: i + 1, base64: l.photo });
-  });
-  add({ type: "end" });
-  return gzip(data.join("\n") + "\n");
 }
 export function historyRows(s) {
   const rows = s

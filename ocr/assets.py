@@ -2,13 +2,12 @@
 """Stage pinned offline recognition assets. Never download models on a phone."""
 import hashlib
 from pathlib import Path
-import shutil
 import tempfile
 import urllib.request
 from zipfile import ZipFile
 
 root = Path(__file__).resolve().parents[1]
-assets = root / 'android/app/src/main/assets/recognition'
+assets = root / 'build/models'
 assets.mkdir(parents=True, exist_ok=True)
 latin = 'https://huggingface.co/ogkalu/ppocr-v5-onnx/resolve/main/'
 wheel = ('https://files.pythonhosted.org/packages/ba/12/1e5497183bdbe782dbb91bad1d0d2297dba4d2831b2652657f7517bfc6df/'
@@ -42,4 +41,3 @@ fetch(latin + 'latin_PP-OCRv5_rec_mobile_infer.onnx', assets / 'latin.onnx',
       'b20bd37c168a570f583afbc8cd7925603890efbcdc000a59e22c269d160b5f5a')
 fetch(latin + 'ppocrv5_latin_dict.txt', assets / 'chars.txt',
       '3c0a8a79b612653c25f765271714f71281e4e955962c153e272b7b8c1d2b13ff')
-shutil.copyfile(root / 'ocr/words.txt', assets / 'words.txt')
