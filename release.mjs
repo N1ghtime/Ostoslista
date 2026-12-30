@@ -142,6 +142,7 @@ export async function setup(db, newUser, render, settings, exportData, scan) {
       "details",
       "",
       el("summary", "", "Päivityshistoria"),
+      note("22 · Käsinkirjoitetut määrät, tuoteryhmät ja oma sanakirja"),
       note("21 · Tuoteluettelon tuonti ZIP-paketista osa kerrallaan"),
       note("20 · Käsialan tunnistus, aloitusopas ja varmuuskopiomuistutus"),
       note("19 · Hintavertailu, kulut ja ravintotavoitteet"),
@@ -150,7 +151,7 @@ export async function setup(db, newUser, render, settings, exportData, scan) {
     );
     return div(
       "panel stack tight",
-      title("Ostoslista 21.0"),
+      title("Ostoslista 22.0"),
       el("p", "muted network", connectionLabel()),
       cache,
       storage,

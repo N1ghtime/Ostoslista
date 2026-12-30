@@ -509,18 +509,53 @@ export function observeChoice(s, term, p) {
   s.learning[k] = { id: p.sokId, times };
   return times === 2;
 }
-export function suggest(row, index, prefs, store) {
+// Handwritten shorthand often differs from the name on the packaging.
+const shoppingTerms = new Map(
+  Object.entries({
+    cremefraiche: "creme fraiche",
+    pitsajuusto: "juustoraaste",
+    pizzajuusto: "juustoraaste",
+    pitsajauho: "pizzajauho",
+    possupötkö: "possun sisäfilee",
+    kanafilee: "kanan fileeleike",
+    juustodippi: "juustokastike",
+    paprikamauste: "paprika jauhettu",
+    currymauste: "curry",
+    fajitamauste: "fajitamausteseos",
+    pennepasta: "penne pasta",
+    leivinpaperi: "leivinarkki",
+    tomaattipyre: "tomaattipyree",
+    "turkkilainen jugu": "turkkilainen jogurtti",
+    purkka: "purukumi",
+    "lasten purukumi": "purukumi",
+    housuvaipat: "housuvaippa",
+  }),
+);
+export function suggest(row, index, prefs, store, { shopping = false } = {}) {
   const pref =
     prefs[prefKey(row.term)] ||
     prefs[lower(row.term)] ||
     prefs["fi:" + tokens(row.term).join(" ")];
-  const list = rank(index, row.term, {
-    recipe: true,
+  const query = (shopping && shoppingTerms.get(lower(row.term))) || row.term;
+  const options = {
+    recipe: !shopping,
     row,
     pref,
     store,
     limit: 2,
-  });
+  };
+  // Large scans can have dozens of already-known products.
+  const saved =
+    shopping &&
+    pref &&
+    index.find(
+      ({ p }) =>
+        p.sokId === pref &&
+        available(p) &&
+        price(p, store)?.available !== false,
+    );
+  let list = saved ? [saved.p] : rank(index, query, options);
+  if (!list.length && query !== row.term) list = rank(index, row.term, options);
   const p = list[0];
   row.id = p?.sokId || null;
   row.confidence = !p

@@ -1,3 +1,4 @@
+import { readDictionary, dictionaryChanges } from "./dictionary.mjs";
 import { setup, connectionLabel } from "./release.mjs";
 import { readCatalogueFile, storeCatalogue } from "./catalogue-ui.mjs";
 let onboarding, undoEdit;
@@ -116,7 +117,6 @@ import {
   readBackup,
   merge,
   backup,
-  nativeBackup,
   validate,
 } from "./data.mjs";
 import { recognize, installOcr, diagnostics, samplesView } from "./device.mjs";
@@ -421,6 +421,7 @@ function picker({
   onPick,
   multi = false,
   linking = false,
+  shopping = false,
   defer = false,
 }) {
   const { d, body, close, foot } = modal(
@@ -532,7 +533,7 @@ function picker({
       filter,
       store: s.store,
       pref,
-      recipe: initial,
+      recipe: initial && !shopping,
       row,
       limit: limit + 1,
     });
@@ -1977,6 +1978,66 @@ function edit(original, mode = "new", idx = -1, copyConfirmed = false) {
   }
   refresh();
 }
+
+async function importDictionary(file) {
+  check(file.size <= 1024 * 1024, "Sanakirja on liian suuri.");
+  const dict = readDictionary(JSON.parse(await file.text()), map);
+  const { body, foot, close } = modal("Tuo sanakirja");
+  const entries = Object.entries(dict.preferences);
+  const { conflicts } = dictionaryChanges(s, dict);
+  body.append(
+    note(
+      entries.length +
+        " tuotevalintaa · " +
+        Object.keys(dict.spellings).length +
+        " kirjoitusasua · " +
+        conflicts +
+        " ristiriitaa",
+    ),
+  );
+  if (dict.missing.length)
+    body.append(
+      note(
+        "Puuttuu luettelosta · " +
+          dict.missing.join(", ") +
+          ". Tuo ensin tuoteluettelo ja sen jälkeen sanakirja uudelleen.",
+      ),
+    );
+  if (!entries.length) return;
+  body.append(
+    el(
+      "details",
+      "",
+      el("summary", "", "Tarkista valinnat"),
+      ...entries.map(([key, id]) =>
+        note(
+          key.slice(2) +
+            " → " +
+            map.get(id).name +
+            " " +
+            map.get(id).pack +
+            (dict.pieces[id] ? " · " + dict.pieces[id] + " kpl/pakkaus" : ""),
+        ),
+      ),
+    ),
+  );
+  const apply = async (overwrite) => {
+    const { changes } = dictionaryChanges(s, dict, overwrite);
+    await db.put({ state: validate({ ...s, ...changes }) });
+    Object.assign(s, changes);
+    close();
+    render();
+    flash("Sanakirja tallennettu");
+  };
+  foot.append(
+    btn(
+      conflicts ? "Säilytä nykyiset" : "Lisää valinnat",
+      () => apply(false),
+      "primary",
+    ),
+  );
+  if (conflicts) foot.append(btn("Suosi tuotuja", () => apply(true)));
+}
 function settings() {
   const stores = [
     ...new Set(c.products.flatMap((p) => p.prices?.map((a) => a.store) || [])),
@@ -2036,17 +2097,6 @@ function settings() {
       const old = await db.get("previous");
       check(old, "Ei turvakopiota.");
       restore(old);
-    }),
-    btn("Vie puhelinsovellukseen", async () => {
-      if (
-        confirm(
-          "Vienti sisältää listat ja kuvat. Vanhat sovellusversiot ohittavat reseptin lisätiedot. Yhteensopimattomat määrät siirtyvät tekstinä.",
-        )
-      )
-        saveBlob(
-          await nativeBackup(s, map),
-          "Ostoslista-" + when() + ".ostoslista",
-        );
     }),
   );
   return stack(
@@ -2217,6 +2267,18 @@ function settings() {
         ),
         panel(
           title("Muistetut valinnat"),
+          btn("Tuo sanakirja", () =>
+            choose(".json,application/json", importDictionary),
+          ),
+          ...Object.entries(s.pieces || {}).map(([id, n]) =>
+            split(
+              note((map.get(id)?.name || id) + " · " + n + " kpl/pakkaus"),
+              btn("Unohda pakkauskoko", () => {
+                delete s.pieces[id];
+                return changed();
+              }),
+            ),
+          ),
           checkBox(
             "Ehdota toistuvien valintojen muistamista",
             s.learnEnabled !== false,

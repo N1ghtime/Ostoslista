@@ -1,4 +1,5 @@
-import { notebook, ink, quantity, spellingKey } from "./handwriting.mjs";
+import { notebook, ink } from "./handwriting.mjs";
+import { headers, fold, similarity, resolveRows } from "./reading.mjs";
 import * as ort from "./ort.wasm.min.mjs";
 ort.env.wasm.numThreads = 1;
 ort.env.wasm.wasmPaths = new URL("./", import.meta.url).href;
@@ -9,19 +10,6 @@ const session = async (name) =>
   );
 const load = async (file) =>
   (await (await fetch(file)).text()).trimEnd().split(/\r?\n/);
-const fold = (s) => s.toLowerCase().replace(/[^a-zäöå]/g, "");
-function similarity(a, b) {
-  const row = new Array(b.length + 1).fill(0);
-  for (const x of a) {
-    let prev = 0;
-    for (let j = 1; j <= b.length; j++) {
-      const old = row[j];
-      row[j] = x === b[j - 1] ? prev + 1 : Math.max(row[j], row[j - 1]);
-      prev = old;
-    }
-  }
-  return (2 * row[b.length]) / (a.length + b.length);
-}
 function pixels(image, x, y, w, h, W, H) {
   const canvas = new OffscreenCanvas(W, H),
     ctx = canvas.getContext("2d");
@@ -159,28 +147,6 @@ async function read(img, box, model, chars, clean = false, extra = 0) {
   }
   return text.trim();
 }
-const headers = [
-  "MAITO",
-  "HEVI",
-  "LIHA",
-  "TEOLLINEN",
-  "LAPSET",
-  "PAKASTE",
-  "RUOAT",
-  "RYHMÄT",
-  "ATERIAT",
-  "PAKASTEET",
-  "KUIVAT",
-  "JUOMAT",
-  "KALA JA LIHA",
-  "LEIPÄTUOTTEET",
-  "KODINHOITO",
-  "HYGIENIA",
-  "HERKUT",
-  "MAUSTEET",
-  "PAKASTIMET",
-  "MUUT",
-];
 self.onmessage = async ({ data: file }) => {
   try {
     const start = performance.now(),
@@ -212,7 +178,7 @@ self.onmessage = async ({ data: file }) => {
         await read(img, box, model, chars, true),
       ];
       rows.push({ ...box, variants });
-      self.postMessage({ progress: rows.length, total: boxes.length });
+      self.postMessage({ progress: rows.length, total: boxes.length * 2 });
     }
     const titles = rows.filter((b) =>
       b.variants.some(
@@ -238,15 +204,46 @@ self.onmessage = async ({ data: file }) => {
         )
       )
         titles.push(b);
-    const out = [];
+
+    const medianHeight = rows.map((b) => b.h).sort((a, b) => a - b)[
+      Math.floor(rows.length / 2)
+    ];
     for (const b of rows) {
+      if (b.w > 2 * b.h || b.h < 22 || titles.includes(b)) continue;
+      if (b.h > 1.55 * b.w) {
+        b.parts = [];
+        for (const y of [b.y, b.y + b.h * 0.5]) {
+          const half = { x: b.x - 8, y, w: b.w + 16, h: b.h * 0.5 };
+          b.parts.push({
+            ...half,
+            variants: [
+              await read(img, half, model, chars),
+              await read(img, half, model, chars, true),
+            ],
+          });
+        }
+      } else if (
+        b.variants.some((t) => /^[x×]?\d+[x×]?$/i.test(t)) ||
+        b.w < 1.3 * b.h
+      ) {
+        const padded = { ...b, x: b.x - 0.52 * b.h, w: b.w + 0.75 * b.h };
+        b.digits = [
+          await read(img, padded, model, chars),
+          await read(img, padded, model, chars, area),
+        ];
+      }
+    }
+
+    let progress = rows.length;
+    for (const b of rows) {
+      self.postMessage({ progress: ++progress, total: boxes.length * 2 });
       if (titles.includes(b) || (titles.length >= 2 && b.y + b.h < titles[0].y))
         continue;
       const raw = b.variants.find((t) => fold(t).length >= 2);
-      if (!raw) continue;
+      if (b.parts || (!raw && b.w < 1.65 * b.h) || b.h < 12) continue;
       if (
         titles.some((t) => Math.abs(t.y - b.y) < 1.1 * b.h) &&
-        /^[A-ZÄÖÅ]{2}/.test(raw) &&
+        /^[A-ZÄÖÅ]{2}/.test(raw || "") &&
         headers.some((t) => similarity(fold(raw), fold(t)) > 0.5)
       )
         continue;
@@ -273,82 +270,72 @@ self.onmessage = async ({ data: file }) => {
         b.variants.push(
           await read(img, tight, model, chars, false, Math.max(0, extra)),
         );
-      const count = quantity(
-        b.variants,
-        right && right.x - b.x - b.w < 1.6 * b.h ? right.variants[0] : null,
-      );
-      const normalize = (s) => fold(s).replace(/[äå]/g, "a").replace(/ö/g, "o");
-      const score = () =>
-        words
-          .map((w) => [
-            w,
-            Math.max(
-              ...b.variants.map((v) =>
-                Math.max(
-                  similarity(normalize(w), normalize(v)),
-                  /ff/.test(w) && /tt/.test(v)
-                    ? similarity(
-                        normalize(w),
-                        normalize(v).replace("tt", "ff"),
-                      ) - 0.04
-                    : 0,
-                ),
-              ),
-            ),
-          ])
-          .sort((a, b) => b[1] - a[1]);
-      let scores = score();
-      const sure = () =>
-        scores[0][1] >= 0.66 &&
-        scores[0][1] - scores[1][1] >= 0.055 &&
-        fold(raw).length >= 3;
-      if (!sure()) {
+
+      if (b.w < 3.8 * b.h || !raw || fold(raw).length < 3) {
+        const pad = Math.min(b.x, b.h * 0.9);
+        const wider = {
+          ...b,
+          x: b.x - pad,
+          w: b.w + pad,
+          y: b.y - b.h * 0.15,
+          h: b.h * 1.3,
+        };
+        b.variants.push(
+          await read(img, wider, model, chars, false, b.h * 0.55),
+          await read(img, wider, model, chars, area, b.h * 0.55),
+        );
+      }
+      if (
+        b.variants.some((v) => /[x×]\s*[zil?]?$/i.test(v)) ||
+        b.h > b.w * 0.28 ||
+        (right && right.x - b.x - b.w < 1.8 * b.h && right.w < 2 * b.h)
+      ) {
+        const tail = Math.min(
+          2.6 * b.h,
+          right && right.w > 2 * b.h
+            ? Math.max(0, right.x - b.x - b.w)
+            : Infinity,
+        );
+        b.variants.push(
+          await read(img, b, model, chars, false, tail),
+          await read(img, b, model, chars, area, tail),
+        );
+      }
+
+      // A raised count can merge with the line below or sit above the baseline.
+      if (b.h > b.w * 0.25 && b.w > b.h * 2.7 && b.h > 1.5 * medianHeight) {
+        const corner = {
+          x: b.x + b.w - 0.95 * b.h,
+          y: b.y,
+          w: b.h,
+          h: b.h * 0.52,
+        };
+        b.raised = [
+          await read(img, corner, model, chars),
+          await read(img, corner, model, chars, true),
+        ];
+      }
+      if (
+        b.variants.some((v) => /[^0-9]x$/i.test(v)) &&
+        !b.variants.some((v) => /x\s*\d+$/i.test(v))
+      ) {
+        const end = {
+          x: b.x + b.w - b.h * 1.6,
+          y: b.y - b.h * 0.4,
+          w: b.h * 2,
+          h: b.h * 1.5,
+        };
+        b.suffix = [
+          await read(img, end, model, chars),
+          await read(img, end, model, chars, true),
+        ];
+      }
+      if (b.variants.length <= 5 || b.variants.some((v) => /x\s*\?$/i.test(v)))
         b.variants.push(
           await read(img, b, model, chars, area, Math.max(0, extra)),
         );
-        scores = score();
-      }
-      const normalized = normalize(raw);
-      const compound =
-        normalized.length >= 8 &&
-        scores[0][1] > 0.72 &&
-        scores[0][1] > scores[1][1] &&
-        normalize(scores[0][0]).startsWith(normalized.slice(0, 6)) &&
-        normalize(scores[1][0]).length <= normalized.length * 0.6;
-      const confident =
-        compound ||
-        sure() ||
-        (scores[0][1] >= 0.78 &&
-          scores[0][1] - scores[1][1] >= 0.035 &&
-          normalized.length >= 5);
-      const name = confident ? scores[0][0] : spellingKey(raw) || raw;
-      const section = titles
-        .filter((t) => t.y <= b.y && t.x <= b.x + b.w * 0.45)
-        .sort(
-          (a, c) => Math.abs(a.x - b.x) - Math.abs(c.x - b.x) || c.y - a.y,
-        )[0];
-      const sectionName =
-        section &&
-        headers
-          .slice()
-          .sort(
-            (x, y) =>
-              Math.max(
-                ...section.variants.map((v) => similarity(fold(y), fold(v))),
-              ) -
-                Math.max(
-                  ...section.variants.map((v) => similarity(fold(x), fold(v))),
-                ) || x.length - y.length,
-          )[0];
-      out.push({
-        box: { x: b.x, y: b.y, w: b.w, h: b.h },
-        section: sectionName,
-        raw,
-        name: name === "konetiskitbl" ? "konetiskitabletit" : name,
-        count,
-        selected: confident && b.x + b.w < img.width - 2,
-      });
     }
+    const out = resolveRows(rows, titles, words, img.width);
     await model.release();
     img.close();
     self.postMessage({
