@@ -26,6 +26,15 @@ try {
   page.setDefaultTimeout(4500);
   const press = (name, root = page) =>
     root.getByRole("button", { name, exact: true }).first().click();
+  const setting = async (name) => {
+    const section = page
+      .locator("details.setting")
+      .filter({
+        has: page.locator("summary").getByText(name, { exact: true }),
+      });
+    if (!(await section.evaluate((e) => e.open)))
+      await section.locator(":scope > summary").click();
+  };
   const modal = () => page.locator("dialog[open]").last();
   const shot = (name) => page.screenshot({ path: "build/" + name + ".png" });
   try {
@@ -43,6 +52,81 @@ try {
     await page.reload();
     await page.waitForSelector("h1");
     assert.equal(await page.getByText("Aloitusopas").count(), 0);
+    await press("Ohjeet");
+    await modal().getByPlaceholder("Hae ohjeista").fill("ZIP");
+    await modal().locator(".example").first().waitFor();
+    await shot("guide");
+    await page.goBack();
+    await page.locator("dialog[open]").waitFor({ state: "hidden" });
+    await press("Kamera tai kuva");
+    await page.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 640;
+      canvas.height = 360;
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, 640, 360);
+      navigator.mediaDevices.getUserMedia = async () => {
+        window.testStream = canvas.captureStream(12);
+        setTimeout(() => ctx.fillRect(0, 0, 10, 10), 80);
+        return window.testStream;
+      };
+    });
+    await press("Kuvaa rajaimella", modal());
+    await press("Kuvaa sivu", modal());
+    await modal().locator(".crop-wrap").waitFor();
+    assert.equal(
+      await page.evaluate(() => window.testStream.getTracks()[0].readyState),
+      "ended",
+    );
+    await press("Poista sivu", modal());
+    const fileChooser = page.waitForEvent("filechooser");
+    await press("Valitse kuva tai kuvakaappaus", modal());
+    const mock = {
+      name: "sample.png",
+      mimeType: "image/png",
+      buffer: await page.screenshot(),
+    };
+    await (await fileChooser).setFiles([mock, mock]);
+    await press("Sivu 2", modal());
+    await press("Käännä 90°", modal());
+    await press("Rajaa automaattisesti", modal());
+    await modal().getByLabel("Vasen yläkulma").press("ArrowRight");
+    await modal().getByText("Esikatsele rajausta").click();
+    await modal().locator("details canvas").waitFor();
+    await press("Poista sivu", modal());
+    await modal().getByText("Tunnista · 1 sivu").waitFor();
+    page.once("dialog", (d) => d.accept());
+    await press("Sulje", modal());
+    await press("Ateriat");
+    await press("Uusi ryhmä");
+    await modal().getByPlaceholder("Ryhmän nimi").fill("Kesken");
+    await press("Jatka myöhemmin", modal());
+    await press("Asetukset");
+    await shot("settings");
+    await setting("Ulkoasu");
+    await page.getByLabel("Tekstin koko").selectOption("xl");
+    await page.waitForSelector("html[data-size=xl]");
+    await press("Ostoslista");
+    assert.ok(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
+    await press("Asetukset");
+    await setting("Ulkoasu");
+    await page.getByLabel("Tekstin koko").selectOption("normal");
+    await page.waitForSelector("html[data-size=normal]");
+    await press("Jatka · Muokkaa ryhmää");
+    assert.equal(
+      await modal().getByPlaceholder("Ryhmän nimi").inputValue(),
+      "Kesken",
+    );
+    page.once("dialog", (d) => d.dismiss());
+    await modal().press("Escape");
+    assert.ok(await modal().isVisible());
+    page.once("dialog", (d) => d.accept());
+    await press("Sulje", modal());
     await press("Ateriat");
     await press("Tuo resepti linkistä");
     await press("Perusainekset");
@@ -57,6 +141,7 @@ try {
     const outgoing = page.waitForEvent("download");
     await press("Vie aineslista tiedostoon");
     const recipe = await outgoing;
+    page.once("dialog", (d) => d.accept());
     await press("Sulje", modal());
     await press("Tuo resepti linkistä");
     const incoming = page.waitForEvent("filechooser");
@@ -141,6 +226,10 @@ try {
     assert.equal(await results.evaluate((e) => e.scrollTop), 0);
     await modal().getByText("Kevytmaito", { exact: true }).first().click();
     await press("Lisää", modal());
+    await results.locator(".in-list").first().waitFor();
+    assert.ok(await search.evaluate((e) => document.activeElement === e));
+    await results.locator(".in-list .tile").first().click();
+    await press("Päivitä", modal());
     await press("Valmis", modal());
     await page.setViewportSize({ width: 390, height: 844 });
     await press("Tarkista ostokset");
@@ -182,8 +271,10 @@ try {
     );
     await page.context().setOffline(false);
     await press("Asetukset");
-    await page.getByText("Ostoslista 22.0", { exact: true }).waitFor();
+    await setting("Tietoja sovelluksesta");
+    await page.getByText("Ostoslista 27.0", { exact: true }).waitFor();
     await page.getByText(/Offline-käyttö: valmis/).waitFor();
+    await setting("Suosikit ja tuotevalinnat");
     const dictionary = page.waitForEvent("filechooser");
     await press("Tuo sanakirja");
     await (
@@ -212,10 +303,12 @@ try {
       .waitFor();
     await page.reload();
     await press("Asetukset");
+    await setting("Suosikit ja tuotevalinnat");
     await page
       .getByText(/6 kpl\/pakkaus/)
       .first()
       .waitFor();
+    await setting("Lisäasetukset");
     await press("Testaa selain");
     await press("Vertaa tallennustapoja");
     console.log(await page.getByText(/SQLite.*ms/).innerText());
@@ -226,6 +319,17 @@ try {
     await page.setViewportSize({ width: 390, height: 844 });
     await press("Ateriat");
     await shot("meals");
+    await press("Ruudukkonäkymä");
+    await shot("grid");
+    await page.getByText("Tiedot ja annokset").first().click();
+    await press("Tee kopio");
+    assert.match(
+      await modal().getByPlaceholder("Ryhmän nimi").inputValue(),
+      /kopio/,
+    );
+    page.once("dialog", (d) => d.accept());
+    await press("Sulje", modal());
+    await press("Listanäkymä");
     await press("Viikko");
     await press("Ateria");
     await press("Valitse", modal());
@@ -236,13 +340,33 @@ try {
     await page.getByText("Päivän ravintoarvot").click();
     await page.getByText(/70 g/).first().waitFor();
     await shot("week");
+    await page.locator(".week-days .tile").first().click();
+    await modal().getByLabel("Ruokailu").selectOption("lunch");
+    await press("Kopioi", modal());
+    await page
+      .getByText(/Lounas · /)
+      .first()
+      .waitFor();
+    await press("Kumoa");
+    await press("Seuraava");
+    await press("Kopioi aiempi viikko");
+    await modal().locator(".stack button").first().click();
+    await page.locator(".week-days .tile").first().waitFor();
+    await press("Kumoa");
+    await press("Edellinen");
     await press("Luo viikon ostoslista");
+    await press("Luo uusi lista", modal());
     await page.getByRole("heading", { name: /^Viikko / }).waitFor();
     await press("Kauppatila");
     await modal().locator(".tile").first().click();
     await modal()
       .getByText(/^1 \/ .* kerätty$/)
       .waitFor();
+    await press("Kumoa", modal());
+    await modal()
+      .getByText(/^0 \/ .* kerätty$/)
+      .waitFor();
+    await modal().locator(".tile").first().click();
     await press("Kirjaa ostos", modal());
     await modal().getByPlaceholder("Kuitin summa (€)").fill("5,50");
     await press("Tallenna ostos");
@@ -289,8 +413,10 @@ try {
     });
     await page.locator("dialog[open]").waitFor({ state: "hidden" });
     await press("Asetukset");
+    await setting("Ulkoasu");
     await page.getByLabel("Ulkoasu").selectOption("dark");
     await page.waitForSelector('html[data-theme="dark"]');
+    await setting("Kauppa ja tuoteluettelo");
     await press("Huolla luetteloa");
     await modal().getByRole("searchbox").fill("Banaani");
     await modal().getByText("Banaani", { exact: true }).first().click();
@@ -327,6 +453,7 @@ try {
       "Testinouto",
     );
     await press("Asetukset");
+    await setting("Kauppa ja tuoteluettelo");
     const upload = page.waitForEvent("filechooser");
     await press("Tuo luettelo");
     await (
@@ -337,6 +464,7 @@ try {
       buffer: Buffer.from(personalFile),
     });
     await press("Yhdistä luetteloon", modal());
+    await setting("Suosikit ja tuotevalinnat");
     await page.getByText("1 / 2 tuotetta yhdistetty luetteloon").waitFor();
     await press("Oma tuoteluettelo");
     await modal().getByLabel("Ryhmittele tuotteet").check();
@@ -353,11 +481,13 @@ try {
     await press("Valmis", modal());
     await page.reload();
     await press("Asetukset");
+    await setting("Suosikit ja tuotevalinnat");
     await page.getByText("2 / 2 tuotetta yhdistetty luetteloon").waitFor();
     assert.equal(
       await page.getByPlaceholder("Noutomyymälän nimi").inputValue(),
       "Testinouto",
     );
+    await setting("Kauppa ja tuoteluettelo");
     // Exercise the same picker in offline mode with a bad last part, then
     // a valid ZIP. Only the single confirmed preview may reach IndexedDB.
     await page.context().setOffline(true);

@@ -1285,3 +1285,147 @@ test("Household goods and shopping synonyms use shopping mode, recipes keep food
   suggest(cheese, items, {}, "", { shopping: true });
   assert.equal(cheese.id, "2");
 });
+
+import {
+  aisle,
+  sortedMeals,
+  sectionOrder,
+  recentQueries,
+  copyWeek,
+  transferMeal,
+} from "../companion/views.mjs";
+import { analyse } from "../companion/capture.mjs";
+import { helpTopic } from "../companion/help.mjs";
+import { validate } from "../companion/data.mjs";
+
+test("Contextual instructions cover scans, shopping, recipes and the planner", () => {
+  assert.equal(helpTopic("Tarkista tunnistus", 0), 2);
+  assert.equal(helpTopic("Kauppatila", 1), 8);
+  assert.equal(helpTopic("Tuo resepti linkistä", 3), 5);
+  assert.equal(helpTopic("", 2), 6);
+});
+test("Aisles and recent queries preserve preferences, deduplicate and limit history", () => {
+  assert.equal(aisle(milk), "Maito, munat ja juusto");
+  assert.equal(aisle({ name: "Tomaatti", category: "Pakaste" }), "Pakasteet");
+  assert.deepEqual(
+    sectionOrder(["Muut", "Tarkistettavat", "Liha"], ["Liha", "X"]),
+    ["Tarkistettavat", "Liha", "Muut"],
+  );
+  assert.deepEqual(recentQueries(["a", "b", "c", "d", "e", "f"], " B "), [
+    "B",
+    "a",
+    "c",
+    "d",
+    "e",
+    "f",
+  ]);
+  assert.equal(recentQueries(["a", "b", "c", "d", "e", "f"], "g").length, 6);
+});
+test("Low light, low detail and contrast bounds in synthetic camera input", () => {
+  const data = new Uint8ClampedArray(4 * 100 * 80);
+  const info = analyse(data, 100, 80);
+  assert.ok(info.dim && info.blur);
+  assert.deepEqual(info.box, [0, 1, 0, 1]);
+  data.fill(255);
+  for (let y = 20; y < 60; y++)
+    for (let x = 25; x < 75; x += 6) data[4 * (100 * y + x) + 1] = 45;
+  const good = analyse(data, 100, 80);
+  assert.ok(!good.dim && !good.blur);
+  assert.ok(
+    good.box[0] > 0 &&
+      good.box[0] < 0.25 &&
+      good.box[1] > 0.73 &&
+      good.box[1] < 1,
+  );
+});
+test("Meal sorting ranks complete values per serving and keeps unknown prices last", () => {
+  const meals = [
+    { g: { name: "a", timesAdded: 3 } },
+    {
+      g: {
+        name: "b",
+        servings: 2,
+        protein: 7,
+        known: 1,
+        foods: 1,
+        cents: 150,
+        complete: true,
+      },
+    },
+    {
+      g: {
+        name: "c",
+        servings: 1,
+        protein: 5,
+        known: 1,
+        foods: 1,
+        cents: 100,
+        complete: true,
+      },
+    },
+  ];
+  for (const [key, expected] of [
+    ["price", "bca"],
+    ["protein", "cba"],
+    ["popular", "abc"],
+  ])
+    assert.equal(
+      sortedMeals(meals, key, (g) => g)
+        .map((r) => r.g.name)
+        .join(""),
+      expected,
+    );
+});
+test("Meal moves and week copies are independent and preserve meal slots in sharing", () => {
+  const days = monday(new Date(2026, 11, 30)),
+    next = monday(new Date(2026, 11, 30), 1);
+  const week = {
+    [days[0]]: [
+      {
+        name: "Ateria",
+        icon: "🍝",
+        batches: 1,
+        base: 1,
+        servings: 1,
+        slot: "lunch",
+        parts: [productRow(milk, 1)],
+      },
+    ],
+  };
+  transferMeal(week, days[0], 0, days[1], true);
+  transferMeal(week, days[1], 0, days[2], false);
+  assert.equal(week[days[1]].length, 0);
+  assert.ok(copyWeek(week, days, next));
+  week[next[0]][0].parts[0].count = 2;
+  assert.equal(week[days[0]][0].parts[0].count, 1);
+  assert.equal(project({ week }, ["week"]).week[next[2]][0].slot, "lunch");
+  assert.throws(() =>
+    validate({
+      ...initial(),
+      week: { [days[0]]: [{ ...week[days[0]][0], slot: "x" }] },
+    }),
+  );
+});
+test("Shared collection merges per item and drops cleared names and unrelated keys", () => {
+  const base = {
+    house: {},
+    list: { title: "Testi", items: [], groups: [], checked: [] },
+  };
+  const mine = structuredClone(base),
+    other = structuredClone(base);
+  mine.list.checked = ["1"];
+  mine.list.collectedBy = { 1: "A" };
+  other.list.checked = ["2"];
+  other.list.collectedBy = { 2: "B" };
+  const merged = reconcile(base, mine, other);
+  assert.deepEqual(merged.list.collectedBy, { 1: "A", 2: "B" });
+  assert.deepEqual(
+    portable({ ...mine.list, collectedBy: { 1: "A", 2: "private" } })
+      .collectedBy,
+    { 1: "A" },
+  );
+  assert.equal(reconcile(mine, mine, base).list.collectedBy, undefined);
+  assert.throws(() =>
+    portable({ ...mine.list, collectedBy: { 1: "A".repeat(41) } }),
+  );
+});

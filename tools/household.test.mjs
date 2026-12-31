@@ -115,6 +115,35 @@ try {
   };
   for (const p of [a, b, a, b, a]) await sync(p);
   for (const p of [a, b]) assert.equal(await p.locator("main .row").count(), 3);
+  await click(a, "Kauppatila");
+  await click(b, "Kauppatila");
+  await b.locator(".tour .tile").first().click();
+  await b
+    .locator(".tour .tile[aria-pressed=true]")
+    .getByText(/Puhelin 2/)
+    .waitFor();
+  for (
+    let n = 0;
+    n < 40 &&
+    !(await b
+      .locator("main")
+      .getByText("Yhteinen lista · Ajan tasalla")
+      .count());
+    n++
+  )
+    await b.waitForTimeout(100);
+  await b
+    .locator("main")
+    .getByText("Yhteinen lista · Ajan tasalla")
+    .waitFor({ state: "attached" });
+  await a.evaluate(() => window.dispatchEvent(new Event("online")));
+  await a
+    .locator(".tour .tile[aria-pressed=true]")
+    .getByText(/Puhelin 2/)
+    .waitFor();
+  await click(b, "Sulje");
+  await click(a, "Sulje");
+  await click(a, "Listan toiminnot");
   await click(a, "Hallitse listoja");
   await click(a, "Uusi lista");
   await click(a, "Jaa lista");

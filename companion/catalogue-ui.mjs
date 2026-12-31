@@ -62,7 +62,8 @@ export async function readCatalogueFile(file, current, state) {
 
 export async function storeCatalogue(db, values) {
   const { body, d, close } = modal("Tallennetaan luetteloa");
-  d.querySelector("button").disabled = true;
+  d.querySelectorAll("button").forEach((button) => (button.disabled = true));
+  d.guard = () => false;
   d.oncancel = (e) => e.preventDefault();
   body.append(
     meter("Luettelon tallennus"),

@@ -1,3 +1,4 @@
+import { aisle } from "./views.mjs";
 import { familyOf, cost } from "./personal.mjs";
 import { check, dateOK, macros } from "./data.mjs";
 import {
@@ -84,6 +85,7 @@ const euro = (x) =>
 const dateLabel = (t) => new Date(t + "T12:00:00").toLocaleDateString("fi");
 export function everyday({
   onClose,
+  collector,
   s,
   map,
   stats,
@@ -202,9 +204,9 @@ export function everyday({
   function shoppingMode() {
     const { body, foot, d, close } = modal("Kauppatila");
     d.classList.add("tour");
-    const aisle = (p) => p.category || "Muut",
+    const store = "shop:" + (s.pickup || s.store || "Oma kauppa"),
       order = new Set([
-        ...(s.aisles || []),
+        ...(s.aisleOrders?.[store] || s.aisles || []),
         ...cart.lines.map((l) => aisle(map.get(l.id))),
       ]);
     const done = new Set(
@@ -234,8 +236,20 @@ export function everyday({
     const progress = el("progress"),
       label = bold(""),
       rows = stack();
-    async function toggle(id) {
-      done.has(id) ? done.delete(id) : done.add(id);
+    const undo = btn("Kumoa", () => {}, "tint");
+    undo.hidden = true;
+    async function toggle(id, revert = false, prior) {
+      const was = list.collectedBy?.[id];
+      const by = revert ? prior : collector;
+      if (done.has(id)) {
+        done.delete(id);
+        if (list.collectedBy) delete list.collectedBy[id];
+      } else {
+        done.add(id);
+        if (by) (list.collectedBy ??= {})[id] = by;
+      }
+      undo.hidden = revert;
+      undo.onclick = run(() => toggle(id, true, was));
       list.checked = [...done];
       draw();
       await changed();
@@ -259,7 +273,12 @@ export function everyday({
               b = tile(
                 picture(p),
                 p.name,
-                l.count + " × " + p.pack,
+                l.count +
+                  " × " +
+                  (p.pack || "kpl") +
+                  (finished && list.collectedBy?.[l.id]
+                    ? " · " + list.collectedBy[l.id]
+                    : ""),
                 () => toggle(l.id),
                 finished ? "✓" : "○",
               );
@@ -295,6 +314,26 @@ export function everyday({
           }
         }
     }
+    const pending = note("");
+    function showPending() {
+      pending.textContent = cart.pending.length
+        ? cart.pending.length +
+          " keskeneräistä riviä. Valitse tuotteet erikseen."
+        : "Napauta tai pyyhkäise tuotetta.";
+    }
+    showPending();
+    d.refreshCart = (newMap) => {
+      map = newMap;
+      Object.assign(cart, totals(list, map));
+      done.clear();
+      undo.hidden = true;
+      for (const row of cart.lines) {
+        order.add(aisle(map.get(row.id)));
+        if (list.checked?.includes(row.id)) done.add(row.id);
+      }
+      showPending();
+      draw();
+    };
     const arrange = () => {
       const win = modal("Osastojärjestys"),
         items = [...order];
@@ -322,7 +361,7 @@ export function everyday({
         btn(
           "Tallenna",
           async () => {
-            s.aisles = items;
+            (s.aisleOrders ??= {})[store] = items;
             order.clear();
             items.forEach((a) => order.add(a));
             win.close();
@@ -342,19 +381,17 @@ export function everyday({
             return awake();
           })
         : note("Selain ei tue näytön pitämistä päällä."),
-      cart.pending.length
-        ? warning(
-            cart.pending.length +
-              " keskeneräistä riviä. Valitse tuotteet erikseen.",
-          )
-        : note("Napauta tai pyyhkäise tuotetta."),
+      pending,
       rows,
     );
     foot.append(
+      undo,
       btn("Tyhjennä merkinnät", async () => {
         if (done.size && confirm("Tyhjennetäänkö keräysmerkinnät?")) {
           done.clear();
           list.checked = [];
+          delete list.collectedBy;
+          undo.hidden = true;
           draw();
           await changed();
         }
@@ -394,6 +431,8 @@ export function everyday({
                   ids: [...done],
                 });
                 list.checked = [];
+                delete list.collectedBy;
+                undo.hidden = true;
                 win.close();
                 close();
                 return changed("Ostos kirjattu");
@@ -729,6 +768,7 @@ export function nutritionView(s, groups, map, daily = true) {
   for (const [k, label] of Object.entries(macros)) {
     const known = info[coverage[k]],
       target = daily ? s.targets?.[k] : null;
+    if (!known && !target) continue;
     const unit = k === "kcal" ? " kcal" : " g";
     box.append(
       split(
@@ -756,6 +796,7 @@ export function nutritionView(s, groups, map, daily = true) {
         ),
       );
   }
+  if (box.children.length === 2) box.hidden = true;
   return box;
 }
 export function targets(s, changed) {

@@ -16,7 +16,7 @@ import {
   choose,
   saveBlob,
 } from "./ui.mjs";
-import { productRow, suggest, lower } from "./shop.mjs";
+import { productRow, suggest, lower, totals } from "./shop.mjs";
 export async function installOcr() {
   const { body, foot, close } = modal("Käsialantunnistus");
   const p = note("Valmistellaan…");
@@ -45,239 +45,417 @@ export async function installOcr() {
   }
   foot.append(btn("Sulje", close));
 }
-export async function recognize(file, s, index, map, done, pick) {
-  const { body, foot, close, d } = modal("Tarkista tunnistus");
-  const p = note("Luetaan kuvaa…");
-  body.append(p);
-  const src = URL.createObjectURL(file),
-    image = el("img", "scan-preview");
-  image.src = src;
-  image.alt = "Alkuperäinen ostoslista";
-  d.addEventListener("close", () => URL.revokeObjectURL(src), { once: true });
-  body.prepend(
-    el("details", "", el("summary", "", "Näytä alkuperäinen kuva"), image),
+function snippet(bitmap, b) {
+  const c = el("canvas", "snippet");
+  c.width = Math.min(384, b.w);
+  c.height = Math.max(1, Math.round((b.h * c.width) / b.w));
+  c.getContext("2d").drawImage(
+    bitmap,
+    b.x,
+    b.y,
+    b.w,
+    b.h,
+    0,
+    0,
+    c.width,
+    c.height,
   );
+  return c;
+}
+async function scanPage(file, d, report) {
   const worker = new Worker("./ocr.mjs", { type: "module" });
-  d.addEventListener("close", () => worker.terminate());
-  worker.onerror = () => {
-    p.textContent =
-      "Tunnistus ei käynnistynyt. Tarkista asetusten mallit ja selain.";
-  };
-  worker.onmessage = async ({ data }) => {
-    if (data.progress) {
-      p.textContent =
-        "Tunnistetaan tekstiä · " +
-        Math.floor((100 * data.progress) / data.total) +
-        " %";
-      return;
-    }
-    worker.terminate();
-    if (data.error) {
-      p.textContent = data.error;
-      return;
-    }
-    p.textContent =
-      data.out.length + " ehdotusta · " + (data.ms / 1000).toFixed(1) + " s";
-    let collect = false;
-    const entries = [],
-      checks = [],
-      samples = [];
-    body.append(
-      checkBox(
-        "Säilytä korjatut rivikuvat tällä laitteella",
-        false,
-        (v) => (collect = v),
-      ),
-      note(
-        "Valinnainen · enintään 100 rajattua näytettä. Kuvat eivät siirry varmuuskopioon tai yhteiselle listalle.",
-      ),
-    );
-    body.append(
-      split(
-        btn("Valitse kaikki", () =>
-          checks.forEach(({ toggle, note }) => {
-            if (!note) toggle.checked = true;
-          }),
-        ),
-        btn("Poista valinnat", () =>
-          checks.forEach(({ toggle }) => (toggle.checked = false)),
-        ),
-      ),
-    );
-    for (const r of data.out) {
-      const key = lower(r.raw),
-        reading = correctedReading(r, s);
-      const name = input(reading.term, "Tuote tai ryhmä");
-      const original = name.value,
-        originalCount = r.count;
-      r.selected = reading.selected;
-      let learn = false,
-        picked;
-      const box = checkBox(r.raw, r.selected, () => {}),
-        toggle = box.querySelector("input");
-      checks.push({ toggle, note: r.note });
-      const hint = note(""),
-        conversion = note(""),
-        controls = div("line");
-      let manual = false;
-      function setCount(id) {
-        const packs = scanCount(originalCount, id, s);
-        if (!manual) {
-          r.count = packs;
-          controls.replaceChildren(
-            step(packs, (n) => {
-              manual = true;
-              r.count = n;
-              conversion.textContent = "";
-            }),
-          );
-        }
-        conversion.textContent =
-          manual || packs === originalCount
-            ? ""
-            : originalCount +
-              " kpl · " +
-              s.pieces[id] +
-              " kpl/pakkaus → " +
-              packs +
-              " pakkausta";
-      }
-      function preview() {
-        const term = name.value.trim();
-        if (!term) {
-          setCount(null);
-          hint.textContent = "";
-          return;
-        }
-        if (
-          s.templates.some((g) => !g.draft && lower(g.name) === lower(term))
-        ) {
-          setCount(null);
-          hint.textContent = "Tallennettu ryhmä";
-          return;
-        }
-        const row = { term };
-        suggest(row, index, s.preferences, s.store, { shopping: true });
-        setCount(row.id);
-        hint.textContent = row.id
-          ? (row.confirmed ? "Valittu · " : "Tarkista ehdotus · ") +
-            map.get(row.id).name
-          : "Ei osumaa · säilyy tekstinä";
-      }
-      preview();
-      name.oninput = () => {
-        preview();
-        picked = null;
-        toggle.checked = true;
-      };
-      entries.push(() => {
-        if (!toggle.checked || !name.value.trim()) return null;
-        const term = name.value.trim();
-        if (learn) s.spellings[spellingKey(key) || key] = term;
-        if (
-          collect &&
-          r.box &&
-          (term !== original || (manual && r.count !== originalCount))
-        )
-          samples.push({ box: r.box, term, count: r.count });
-        if (picked) return productRow(picked, r.count);
-        const group = s.templates.find(
-          (g) => !g.draft && lower(g.name) === lower(term),
-        );
-        if (group) {
-          s.lists[s.current].groups.push({
-            ...structuredClone(group),
-            batches: r.count,
-          });
-          return null;
-        }
-        const e = productRow({ name: term, sokId: null }, r.count);
-        suggest(e, index, s.preferences, s.store, { shopping: true });
-        return e;
-      });
-      body.append(
-        div(
-          "box stack tight",
-          split(
-            box,
-            el("small", "badge", r.selected ? "Tunnistettu" : "Tarkista"),
+  let cancel;
+  try {
+    return await new Promise((resolve, reject) => {
+      cancel = () => reject(Error("Keskeytetty"));
+      d.addEventListener("close", cancel, { once: true });
+      worker.onerror = () =>
+        reject(
+          Error(
+            "Tunnistus ei käynnistynyt. Valmistele tunnistus asetuksissa ja yritä uudelleen.",
           ),
-          div("line", name, controls),
-          conversion,
-          r.note && note(r.note + " · ei valittu automaattisesti"),
-          r.section && el("small", "eyebrow", r.section),
-          hint,
-          pick &&
-            btn(
-              "Valitse luettelosta",
-              () =>
-                pick({
-                  shopping: true,
-                  row: { term: name.value },
-                  term: name.value,
-                  onPick: (product) => {
-                    picked = product;
-                    setCount(product.sokId);
-                    name.value = product.name;
-                    hint.textContent = "Oma valinta · " + product.name;
-                    toggle.checked = true;
-                  },
-                }),
-              "tint",
+        );
+      worker.onmessage = ({ data }) => {
+        if (data.progress != null) return report(data.progress / data.total);
+        if (data.error)
+          reject(
+            Error(
+              "Kuvaa ei voitu lukea. Tarkista rajaus ja valmistele tunnistus asetuksissa.",
             ),
-          checkBox("Muista kirjoitusasu", false, (v) => (learn = v)),
+          );
+        else resolve(data.out);
+      };
+      worker.postMessage(file);
+    });
+  } finally {
+    worker.terminate();
+    d.removeEventListener("close", cancel);
+  }
+}
+export async function recognize(jobs, s, index, map, done, pick) {
+  const { body, foot, close, d } = modal("Tarkista tunnistus");
+  const p = note("Luetaan kuvaa…"),
+    bar = el("progress"),
+    started = performance.now();
+  bar.max = 1;
+  p.setAttribute("role", "status");
+  body.append(p, bar);
+  const data = { out: [] },
+    originals = el("details", "", el("summary", "", "Näytä alkuperäinen kuva"));
+  d.guard = () => confirm("Keskeytetäänkö tunnistus?");
+  try {
+    for (const [i, job] of jobs.entries()) {
+      const file = await job();
+      if (!d.open) return;
+      function report(part) {
+        const fraction = (i + part) / jobs.length;
+        bar.value = fraction;
+        const left = Math.round(
+          (((performance.now() - started) / 1000) * (1 - fraction)) / fraction,
+        );
+        p.textContent =
+          "Sivu " +
+          (i + 1) +
+          " / " +
+          jobs.length +
+          " · " +
+          Math.floor(fraction * 100) +
+          " %" +
+          (fraction > 0.04 && left > 0
+            ? " · noin " + left + " s jäljellä"
+            : "");
+      }
+      report(0);
+      const rows = await scanPage(file, d, report);
+      if (!d.open) return;
+      const bitmap = await createImageBitmap(file);
+      try {
+        const scale = Math.min(1, 900 / bitmap.width, 1200 / bitmap.height);
+        const preview = el("canvas", "scan-preview");
+        preview.width = bitmap.width * scale;
+        preview.height = bitmap.height * scale;
+        preview
+          .getContext("2d")
+          .drawImage(bitmap, 0, 0, preview.width, preview.height);
+        originals.append(preview);
+        for (const row of rows)
+          data.out.push({
+            ...row,
+            page: i + 1,
+            snippet: row.box && snippet(bitmap, row.box),
+          });
+      } finally {
+        bitmap.close();
+      }
+    }
+    if (!data.out.length)
+      throw Error(
+        "Tekstiä ei löytynyt. Kokeile lähempää kuvaa hyvässä valossa.",
+      );
+  } catch (e) {
+    if (d.open) {
+      d.guard = null;
+      bar.remove();
+      p.textContent = e.message;
+      foot.append(btn("Sulje", close), btn("Valmistele tunnistus", installOcr));
+    }
+    return;
+  }
+  if (!d.open) return;
+  bar.remove();
+  d.guard = () => confirm("Hylätäänkö tunnistuksen tulokset?");
+  const seen = new Set(
+    totals(s.lists[s.current], map)
+      .lines.map((x) => x.id)
+      .filter(Boolean),
+  );
+  const review = div("stack tight"),
+    ready = div("stack tight"),
+    notes = div("stack tight");
+  const group = (title, list) =>
+    el(
+      "details",
+      "review-section",
+      el("summary", "", title + " · " + list.childElementCount),
+      list,
+    );
+  const counter = el("b");
+  function recount() {
+    counter.textContent =
+      checks.filter((c) => c.toggle.checked).length + " valittu";
+  }
+  body.addEventListener("change", recount);
+  let collect = false;
+  const entries = [],
+    checks = [],
+    samples = [];
+  const privacy = el(
+    "details",
+    "",
+    el("summary", "", "Rivikuvien tallennus"),
+    checkBox(
+      "Säilytä korjatut rivikuvat tällä laitteella",
+      false,
+      (v) => (collect = v),
+    ),
+    note(
+      "Valinnainen · enintään 100 rajattua näytettä. Kuvat eivät siirry varmuuskopioon tai yhteiselle listalle.",
+    ),
+  );
+  body.append(
+    split(
+      btn("Valitse kaikki", () => {
+        checks.forEach(({ toggle, note }) => {
+          if (!note) toggle.checked = true;
+        });
+        recount();
+      }),
+      btn("Poista valinnat", () => {
+        checks.forEach(({ toggle }) => (toggle.checked = false));
+        recount();
+      }),
+    ),
+  );
+  for (const r of data.out) {
+    const key = lower(r.raw),
+      reading = correctedReading(r, s);
+    const name = input(reading.term, "Tuote tai ryhmä");
+    const original = name.value,
+      originalCount = r.count;
+    r.selected = reading.selected;
+    let learn = false,
+      picked;
+    const box = checkBox(r.raw, r.selected, () => {}),
+      toggle = box.querySelector("input");
+    checks.push({ toggle, note: r.note });
+    const hint = note(""),
+      conversion = note(""),
+      controls = div("line");
+    let manual = false,
+      matched,
+      confident;
+    const summary = el("summary", "scan-row");
+    function refresh() {
+      const detail = picked?.name || map.get(matched)?.name;
+      const text = div("grow", el("b", "", name.value || r.raw));
+      if (detail && detail !== name.value) text.append(el("small", "", detail));
+      if (conversion.textContent)
+        text.append(el("small", "", conversion.textContent));
+      summary.replaceChildren(text, el("small", "badge", r.count + " kpl"));
+      recount();
+    }
+    function setCount(id) {
+      const packs = scanCount(originalCount, id, s);
+      if (!manual) {
+        r.count = packs;
+        controls.replaceChildren(
+          step(packs, (n) => {
+            manual = true;
+            r.count = n;
+            conversion.textContent = "";
+            refresh();
+          }),
+        );
+      }
+      conversion.textContent =
+        manual || packs === originalCount
+          ? ""
+          : originalCount +
+            " kpl · " +
+            s.pieces[id] +
+            " kpl/pakkaus → " +
+            packs +
+            " pakkausta";
+    }
+    function preview() {
+      matched = null;
+      confident = false;
+      const term = name.value.trim();
+      if (!term) {
+        setCount(null);
+        hint.textContent = "";
+        return;
+      }
+      if (s.templates.some((g) => !g.draft && lower(g.name) === lower(term))) {
+        setCount(null);
+        confident = true;
+        hint.textContent = "Tallennettu ryhmä";
+        return;
+      }
+      const row = { term };
+      suggest(row, index, s.preferences, s.store, { shopping: true });
+      matched = row.id;
+      confident = row.confirmed;
+      setCount(row.id);
+      hint.textContent = row.id
+        ? (row.confirmed ? "Valittu · " : "Tarkista ehdotus · ") +
+          map.get(row.id).name
+        : "Ei osumaa · säilyy tekstinä";
+    }
+    preview();
+    const duplicate = !r.note && matched && seen.has(matched);
+    if (duplicate || r.note) toggle.checked = false;
+    if (!r.note && matched && toggle.checked) seen.add(matched);
+    const parent = r.note
+      ? notes
+      : !r.selected || !confident || duplicate
+        ? review
+        : ready;
+    refresh();
+    name.oninput = () => {
+      preview();
+      picked = null;
+      toggle.checked = true;
+      refresh();
+    };
+    entries.push(() => {
+      if (!toggle.checked || !name.value.trim()) return null;
+      const term = name.value.trim();
+      if (learn) s.spellings[spellingKey(key) || key] = term;
+      if (
+        collect &&
+        r.box &&
+        (term !== original || (manual && r.count !== originalCount))
+      )
+        samples.push({
+          preview: r.snippet.toDataURL("image/jpeg", 0.78),
+          term,
+          count: r.count,
+        });
+      if (picked) return productRow(picked, r.count);
+      const group = s.templates.find(
+        (g) => !g.draft && lower(g.name) === lower(term),
+      );
+      if (group) {
+        s.lists[s.current].groups.push({
+          ...structuredClone(group),
+          batches: r.count,
+        });
+        return null;
+      }
+      const e = productRow({ name: term, sokId: null }, r.count);
+      suggest(e, index, s.preferences, s.store, { shopping: true });
+      return e;
+    });
+    const panel = el(
+      "details",
+      "scan-panel",
+      summary,
+      div(
+        "stack tight",
+        r.snippet,
+        jobs.length > 1 && note("Sivu " + r.page),
+        duplicate &&
+          note("Tuote on jo listalla tai toisella rivillä. Tarkista määrä."),
+        box,
+        div("line", name, controls),
+        conversion,
+        r.note && note(r.note + " · ei valittu automaattisesti"),
+        r.section && el("small", "eyebrow", r.section),
+        hint,
+        pick &&
+          btn(
+            "Valitse luettelosta",
+            () =>
+              pick({
+                shopping: true,
+                row: { term: name.value },
+                term: name.value,
+                onPick: (product) => {
+                  picked = product;
+                  setCount(product.sokId);
+                  name.value = product.name;
+                  hint.textContent = "Oma valinta · " + product.name;
+                  toggle.checked = true;
+                  refresh();
+                },
+              }),
+            "tint",
+          ),
+        checkBox("Muista kirjoitusasu", false, (v) => (learn = v)),
+      ),
+    );
+    parent.append(panel);
+  }
+  const show = (panel) => {
+    if (!panel) return;
+    panel.open = true;
+    panel.querySelector("summary").focus({ preventScroll: true });
+    panel.scrollIntoView({ block: "start" });
+  };
+  for (const panel of review.children) {
+    const next = panel.nextElementSibling;
+    if (next)
+      panel.append(
+        btn(
+          "Seuraava",
+          () => {
+            panel.open = false;
+            show(next);
+          },
+          "tint",
         ),
       );
-    }
-    foot.append(
-      btn(
-        "Lisää valitut",
-        async () => {
-          const rows = entries.map((f) => f()).filter(Boolean);
-          if (samples.length) {
-            try {
-              const db = await database(),
-                old = (await db.get("samples")) || [];
-              await image.decode();
-              for (const { box: b, term, count } of samples) {
-                const canvas = el("canvas");
-                canvas.width = Math.min(384, b.w);
-                canvas.height = Math.min(
-                  112,
-                  Math.ceil((b.h * canvas.width) / b.w),
-                );
-                canvas
-                  .getContext("2d")
-                  .drawImage(
-                    image,
-                    b.x,
-                    b.y,
-                    b.w,
-                    b.h,
-                    0,
-                    0,
-                    canvas.width,
-                    canvas.height,
-                  );
-                old.push({
-                  term,
-                  count,
-                  preview: canvas.toDataURL("image/jpeg", 0.78),
-                });
-              }
-              await db.put({ samples: old.slice(-100) });
-            } catch {
-              flash("Näytteiden tallennus epäonnistui.");
-            }
+  }
+  const selected = group("Tunnistetut", ready),
+    extra = group("Ateriat ja muut merkinnät", notes);
+  selected.hidden = !ready.childElementCount;
+  extra.hidden = !notes.childElementCount;
+  const count = review.childElementCount;
+  p.textContent =
+    ready.childElementCount +
+    " tunnistettu · " +
+    count +
+    " tarkistettavaa · " +
+    notes.childElementCount +
+    " merkintää";
+  const choices = body.lastElementChild;
+  body.append(
+    count
+      ? split(
+          btn(
+            "Tarkista " + count,
+            () => show(review.firstElementChild),
+            "tint",
+          ),
+          btn("Näytä kaikki", () => {
+            selected.open = extra.open = true;
+          }),
+        )
+      : note("Tarkista määrät ennen lisäämistä."),
+    review,
+    selected,
+    extra,
+    originals,
+    choices,
+    privacy,
+  );
+  if (count) review.firstElementChild.open = true;
+  recount();
+  foot.append(
+    counter,
+    btn(
+      "Lisää valitut",
+      async () => {
+        if (!checks.some((c) => c.toggle.checked))
+          return flash("Valitse ensin vähintään yksi rivi.");
+        const rows = entries.map((f) => f()).filter(Boolean);
+        if (samples.length) {
+          try {
+            const db = await database(),
+              old = (await db.get("samples")) || [];
+            old.push(...samples);
+            await db.put({ samples: old.slice(-100) });
+          } catch {
+            flash("Näytteiden tallennus epäonnistui.");
           }
-          close();
-          return done(rows);
-        },
-        "primary",
-      ),
-    );
-  };
-  worker.postMessage(file);
+        }
+        close();
+        return done(rows);
+      },
+      "primary",
+    ),
+  );
 }
 export async function diagnostics() {
   const { body } = modal("Selaintesti");

@@ -55,6 +55,12 @@ export function portable(list) {
       parts: g.parts.map(item),
     })),
   };
+  if (list.collectedBy) {
+    const pairs = (clean.checked || [])
+      .filter((k) => list.collectedBy[k])
+      .map((k) => [k, list.collectedBy[k]]);
+    if (pairs.length) clean.collectedBy = Object.fromEntries(pairs);
+  }
   validate({ ...initial(), lists: [clean] });
   return clean;
 }
@@ -187,6 +193,7 @@ export function project(s, scope) {
       ...portable({ title: "x", groups: [g], items: [] }).groups[0],
       ...(g.category ? { category: g.category } : {}),
       ...(g.minutes ? { minutes: g.minutes } : {}),
+      ...(g.slot ? { slot: g.slot } : {}),
       ...(g.draft ? { draft: true } : {}),
     }));
   for (const k of scope) {
@@ -250,6 +257,14 @@ export function reconcile(base, mine, remote) {
   };
   if (a.checked || b.checked || c.checked)
     list.checked = entries(a.checked, b.checked, c.checked, (x) => x);
+  for (const id of list.checked || []) {
+    const name = take(
+      a.collectedBy?.[id],
+      b.collectedBy?.[id],
+      c.collectedBy?.[id],
+    );
+    if (name) (list.collectedBy ??= {})[id] = name;
+  }
   const house = {};
   for (const k of Object.keys(remote.house)) {
     const [x, y, z] = [base, mine, remote].map((o) => o.house[k]);
@@ -286,7 +301,14 @@ export function receive(state, list, next) {
         old[i]?.name === g.name ? old[i] : old.find((p) => p.name === g.name);
       if (!prior) return g;
       const local = {};
-      for (const k of ["thumbnail", "url", "favorite", "cookedAt", "yieldText"])
+      for (const k of [
+        "thumbnail",
+        "url",
+        "favorite",
+        "cookedAt",
+        "timesAdded",
+        "yieldText",
+      ])
         if (prior[k] != null) local[k] = prior[k];
       return { ...g, ...local };
     });
@@ -305,4 +327,5 @@ export function receive(state, list, next) {
     groups: groups(next.list.groups, list.groups),
   });
   if (!next.list.checked) delete list.checked;
+  if (!next.list.collectedBy) delete list.collectedBy;
 }

@@ -273,6 +273,9 @@ export function validate(state) {
     check(!r.choices || (Array.isArray(r.choices) && r.choices.every(label)));
   }
   function group(g) {
+    if (g.timesAdded != null)
+      check(Number.isSafeInteger(g.timesAdded) && g.timesAdded >= 0);
+    if (g.slot != null) check(["lunch", "dinner"].includes(g.slot));
     if (g.category !== undefined)
       check(typeof g.category === "string" && g.category.length <= 60);
     if (g.favorite !== undefined) check(typeof g.favorite === "boolean");
@@ -352,6 +355,16 @@ export function validate(state) {
         typeof state.links === "object" &&
         Object.values(state.links).every(id),
     );
+  if (state.queries != null)
+    check(
+      Array.isArray(state.queries) &&
+        state.queries.length <= 6 &&
+        state.queries.every((v) => label(v) && v.length <= 80),
+    );
+  if (state.textSize != null)
+    check(["normal", "large", "xl"].includes(state.textSize));
+  for (const k of ["compact", "mealGrid"])
+    if (state[k] != null) check(typeof state[k] === "boolean");
   if (state.theme) check(["auto", "dark", "light"].includes(state.theme));
   for (const l of state.lists) {
     check(label(l.title));
@@ -546,7 +559,7 @@ export function merge(local, incoming, mode) {
       (x) => x.ean || lower(x.name),
     );
     s.pantry = combine(local.pantry, incoming.pantry, (x) => x.id);
-    for (const k of ["week", "links", "learning", "pieces"])
+    for (const k of ["week", "links", "learning", "pieces", "aisleOrders"])
       s[k] = prefer
         ? { ...local[k], ...incoming[k] }
         : { ...incoming[k], ...local[k] };
@@ -555,6 +568,10 @@ export function merge(local, incoming, mode) {
     for (const k of [
       "pickup",
       "strategy",
+      "compact",
+      "mealGrid",
+      "textSize",
+      "queries",
       "staples",
       "learnEnabled",
       "aisles",
@@ -667,8 +684,29 @@ function checkDaily(s) {
             q.cents > 0,
         ),
     );
-  for (const l of s.lists)
+  if (s.aisleOrders != null)
+    check(
+      typeof s.aisleOrders === "object" &&
+        !Array.isArray(s.aisleOrders) &&
+        Object.entries(s.aisleOrders).every(
+          ([store, arr]) =>
+            label(store) &&
+            Array.isArray(arr) &&
+            arr.every((v) => label(v) && v.length <= 512),
+        ),
+    );
+  for (const l of s.lists) {
     if (l.checked) check(Array.isArray(l.checked) && l.checked.every(id));
+    if (l.collectedBy != null)
+      check(
+        typeof l.collectedBy === "object" &&
+          !Array.isArray(l.collectedBy) &&
+          Object.entries(l.collectedBy).every(
+            ([k, v]) =>
+              id(k) && label(v) && v.length <= 40 && l.checked?.includes(k),
+          ),
+      );
+  }
   for (const k of ["aisles", "regulars"])
     if (s[k] != null)
       check(

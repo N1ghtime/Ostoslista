@@ -135,6 +135,8 @@ export async function setup(db, newUser, render, settings, exportData, scan) {
           (ready ? "valmis" : "valmistele tunnistus verkossa");
       } catch {
         cache.textContent = "Offline-käyttöä ei voitu varmistaa.";
+      } finally {
+        cache.dispatchEvent(new Event("readiness", { bubbles: true }));
       }
     };
     inspect();
@@ -142,6 +144,7 @@ export async function setup(db, newUser, render, settings, exportData, scan) {
       "details",
       "",
       el("summary", "", "Päivityshistoria"),
+      note("23–27 · Ohjeet, osastot, kuvan rajaus ja viikkosuunnitelma"),
       note("22 · Käsinkirjoitetut määrät, tuoteryhmät ja oma sanakirja"),
       note("21 · Tuoteluettelon tuonti ZIP-paketista osa kerrallaan"),
       note("20 · Käsialan tunnistus, aloitusopas ja varmuuskopiomuistutus"),
@@ -151,7 +154,7 @@ export async function setup(db, newUser, render, settings, exportData, scan) {
     );
     return div(
       "panel stack tight",
-      title("Ostoslista 22.0"),
+      title("Ostoslista 27.0"),
       el("p", "muted network", connectionLabel()),
       cache,
       storage,
@@ -169,6 +172,7 @@ export async function setup(db, newUser, render, settings, exportData, scan) {
     );
   }
   return {
+    exportedAt: () => prefs.exported,
     banner,
     status,
     exported: () => save({ exported: Date.now(), snooze: 0 }),
