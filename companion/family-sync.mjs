@@ -148,7 +148,7 @@ export class FamilySync {
       } else {
         check(name.trim() && name.length <= 60, "Anna perheelle nimi.");
         const doc = {
-          v: 1,
+          v: source.archives?.length ? 2 : 1,
           name: name.trim(),
           scope,
           data: projectFamily(source, scope),
@@ -353,7 +353,14 @@ export class FamilySync {
         const data = projectFamily(this.state(), this.base.scope);
         if (!same(data, this.base.data)) {
           const { v, name, scope } = this.base;
-          const doc = { v, name, scope, data, author: this.config.name };
+          // Older clients must update before writing a list that has an archive.
+          const doc = {
+            v: data.archives.length ? 2 : v,
+            name,
+            scope,
+            data,
+            author: this.config.name,
+          };
           const rev = await wire.commit("state", this.base.rev, doc);
           const base = { ...doc, rev };
           this.log("Muutokset lähetetty");

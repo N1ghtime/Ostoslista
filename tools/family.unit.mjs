@@ -171,3 +171,82 @@ test("Encrypted catalogue resumes an interrupted upload and download and reuses 
   assert.equal(mergeCatalog(cat, edit, edit2).conflict, true);
   await assert.rejects(pullCatalog(a, wire, { ...manifest, count: 5 }, noop));
 });
+
+import { archiveList, useArchive } from "../companion/archive.mjs";
+import { merge, readBackup, backup, validate } from "../companion/data.mjs";
+
+test("Archive preserves the order and groups, and reusing a template never mutates the saved copy", async () => {
+  const state = initial();
+  identify(state);
+  const item = productRow(product, 2),
+    map = new Map([[product.sokId, product]]);
+  const list = state.lists[0];
+  list.items.push(item);
+  list.groups.push({
+    name: "Ateria",
+    icon: "🍜",
+    servings: 1,
+    batches: 3,
+    base: 1,
+    parts: [productRow(product, 1)],
+  });
+  list.checked = [item.id];
+  list.collectedBy = { [item.id]: "Phone" };
+  list.photo = "abcd";
+  state.lists.push(blankList("Other"));
+  identify(state);
+  const archived = archiveList(state, map, "First order");
+  assert.equal(list.items.length, 1);
+  assert.equal(archived.lists[0].items.length, 0);
+  assert.equal(archived.lists[1].title, "Other");
+  assert.equal(archived.lists[0].uid, list.uid);
+  assert.throws(() => archiveList(archived, map, "Empty"));
+  const [entry] = archived.archives;
+  assert.deepEqual(entry.lines, [{ name: product.name, count: 5 }]);
+  for (const key of ["checked", "collectedBy", "photo"])
+    assert.equal(entry[key], undefined);
+  const copy = useArchive(archived, entry.id);
+  assert.equal(copy.lists.length, 2);
+  copy.lists[0].items[0].count = 6;
+  copy.lists[0].groups[0].parts[0].count = 7;
+  assert.equal(entry.items[0].count, 2);
+  assert.equal(entry.groups[0].parts[0].count, 1);
+  const next = useArchive(copy, entry.id);
+  assert.equal(next.lists.length, 3);
+  assert.equal(next.current, 2);
+  assert.equal(next.lists[2].items[0].count, 2);
+  assert.equal(next.lists[0].items[0].count, 6);
+  assert.equal(archiveList(copy, map, "Second order").archives.length, 2);
+  const restored = await readBackup(await backup(archived));
+  assert.deepEqual(restored.archives, archived.archives);
+  assert.equal(merge(archived, restored, "local").archives.length, 1);
+  assert.throws(() =>
+    validate({
+      ...archived,
+      archives: [{ ...entry, lines: [{ name: "x", count: -1 }] }],
+    }),
+  );
+});
+test("A family archive clears only the completed rows and retains concurrent additions", () => {
+  const s = initial();
+  identify(s);
+  s.lists[0].items.push(productRow(product));
+  const map = new Map([[product.sokId, product]]);
+  const base = projectFamily(s, defaults),
+    mine = projectFamily(archiveList(s, map, "First"), defaults);
+  assert.equal(
+    normalize({ v: 2, name: "Family", data: mine, scope: defaults }).data
+      .archives.length,
+    1,
+  );
+  const remote = structuredClone(base);
+  remote.lists[0].items.push(productRow({ ...product, sokId: "999999992" }));
+  const { data } = combine(base, mine, remote, defaults);
+  assert.equal(data.lists[0].items.length, 1);
+  assert.equal(data.lists[0].items[0].id, "999999992");
+  assert.equal(data.archives.length, 1);
+  const other = projectFamily(archiveList(s, map, "Other"), defaults);
+  assert.equal(combine(base, mine, other, defaults).data.archives.length, 1);
+  const deleted = { ...mine, archives: [] };
+  assert.equal(combine(mine, mine, deleted, defaults).data.archives.length, 0);
+});

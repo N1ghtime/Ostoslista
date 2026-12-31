@@ -225,6 +225,51 @@ try {
   await add(b, "Synkkatesti");
   await rows(c, 4);
   console.log("Catalogue updated without personal history");
+  await click(b, "Tarkista ostokset");
+  await click(b, "Arkistoi lista");
+  await click(b, "Peruuta");
+  await click(b, "Sulje");
+  await rows(b, 4);
+  await click(b, "Listan toiminnot");
+  await click(b, "Arkistoi lista");
+  await b.getByPlaceholder("Arkistonimi").fill("Viikon ruuat");
+  await click(b, "Arkistoi ja tyhjennä");
+  await rows(b, 0);
+  await rows(c, 0);
+  await c.reload();
+  await click(c, "Arkistoidut listat");
+  await c.getByPlaceholder("Hae listaa tai tuotetta").fill("Synkkatesti");
+  await c
+    .locator("dialog[open] .tile")
+    .filter({ hasText: "Viikon ruuat" })
+    .click();
+  await click(c, "Käytä pohjana");
+  await rows(c, 4);
+  await rows(b, 4);
+  await click(b, "Kauppatila");
+  assert.equal(await b.locator(".tour .tile[aria-pressed=true]").count(), 0);
+  await click(b, "Sulje");
+  await click(b, "Listan toiminnot");
+  await click(b, "Arkistoidut listat");
+  await b
+    .locator("dialog[open] .tile")
+    .filter({ hasText: "Viikon ruuat" })
+    .click();
+  await click(b, "Käytä pohjana");
+  await c.getByRole("button", { name: "Vaihda listaa · 2" }).waitFor();
+  await click(c, "Listan toiminnot");
+  await click(c, "Arkistoidut listat");
+  await c
+    .locator("dialog[open] .tile")
+    .filter({ hasText: "Viikon ruuat" })
+    .click();
+  await click(c, "Poista arkistosta");
+  await click(c, "Poista pohja");
+  await c.getByText(/Arkisto on tyhjä/).waitFor();
+  await click(c, "Sulje");
+  await rows(c, 4);
+  console.log("Archived list synced, reused independently and removed");
+
   await dashboard(a);
   await click(a, "Poista laite");
   await b.waitForSelector("#family-status[data-state=error]");

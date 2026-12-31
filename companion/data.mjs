@@ -406,12 +406,35 @@ export function validate(state) {
   for (const k of ["compact", "mealGrid"])
     if (state[k] != null) check(typeof state[k] === "boolean");
   if (state.theme) check(["auto", "dark", "light"].includes(state.theme));
-  for (const l of state.lists) {
-    check(label(l.title));
+  function validateList(l) {
+    check(label(l.title) && Array.isArray(l.items) && Array.isArray(l.groups));
     l.groups.forEach(group);
     l.items.forEach(row);
     if (l.photo)
       check(typeof l.photo === "string" && /^[\w+/=]+$/.test(l.photo));
+  }
+  state.lists.forEach(validateList);
+  if (state.archives !== undefined) {
+    check(Array.isArray(state.archives));
+    const seen = new Set();
+    for (const entry of state.archives) {
+      validateList(entry);
+      check(
+        typeof entry.id === "string" &&
+          /^[a-f0-9-]{36}$/.test(entry.id) &&
+          !seen.has(entry.id),
+      );
+      seen.add(entry.id);
+      check(
+        integer(entry.archivedAt) &&
+          entry.archivedAt < 8640000000000000 &&
+          (entry.items.length || entry.groups.length),
+      );
+      check(
+        Array.isArray(entry.lines) &&
+          entry.lines.every((r) => label(r.name) && integer(r.count)),
+      );
+    }
   }
   for (const k of ["preferences", "spellings"])
     check(state[k] && typeof state[k] === "object" && !Array.isArray(state[k]));
@@ -598,6 +621,8 @@ export function merge(local, incoming, mode) {
       incoming.history,
       (x) => x.ean || lower(x.name),
     );
+    if (local.archives || incoming.archives)
+      s.archives = combine(local.archives, incoming.archives, (x) => x.id);
     s.pantry = combine(local.pantry, incoming.pantry, (x) => x.id);
     for (const k of ["week", "links", "learning", "pieces", "aisleOrders"])
       s[k] = prefer
@@ -625,6 +650,7 @@ export function merge(local, incoming, mode) {
     if (prefer && incoming.theme) s.theme = incoming.theme;
     s.lists.push(...incoming.lists.slice(incoming.withoutLists ? 1 : 0));
   } else if (incoming.withoutLists) {
+    if (local.archives) s.archives = local.archives;
     s.lists = [...local.lists, ...incoming.lists.slice(1)];
     s.current = local.current;
   }

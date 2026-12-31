@@ -142,10 +142,10 @@ function setup(f, joining, url = "") {
   if (joining)
     body.append(
       warning(
-        "Perheen listat ja valitut tiedot otetaan käyttöön tällä laitteella. Myös tuotevalikoima voi vaihtua. Nykyinen tilanne tallennetaan paikallisesti.",
+        "Perheen listat, lista-arkisto ja valitut tiedot otetaan käyttöön tällä laitteella. Myös tuotevalikoima voi vaihtua. Nykyinen tilanne tallennetaan paikallisesti.",
       ),
       checkBox(
-        "Yhdistä myös omat listat ja valitut tiedot perheeseen",
+        "Yhdistä myös omat listat, lista-arkisto ja valitut tiedot perheeseen",
         false,
         (v) => (mergeLocal = v),
       ),
@@ -155,7 +155,7 @@ function setup(f, joining, url = "") {
     );
   else
     body.append(
-      bold("Kaikki listat, uudet listat ja noutomyymälä"),
+      bold("Kaikki listat, lista-arkisto ja noutomyymälä"),
       ...Object.entries(scopes).map(([k, title]) =>
         checkBox(title, scope[k], (v) => (scope[k] = v)),
       ),
@@ -316,7 +316,7 @@ export function familyDialog(f, url = "") {
       "details",
       "",
       el("summary", "", "Jaettavat tiedot"),
-      note("Listat ja noutomyymälä"),
+      note("Listat, lista-arkisto ja noutomyymälä"),
       ...Object.entries(scopes)
         .filter(([k]) => f.base.scope[k])
         .map(([, v]) => note(v)),

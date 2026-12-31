@@ -2,6 +2,13 @@
 
 Open [Ostoslista](https://n1ghtime.github.io/Ostoslista/) in a permitted current Chrome or Edge profile. No install or sign-in is required. The public app uses separate Cloudflare Workers for recipe links and optional shared lists. The local PC edition uses its own reader. These are separate browser origins and have separate local data. Back up before changing devices, origins or profiles.
 
+## Version 29.0 — archive a completed shopping list
+
+- After confirming the order in S-kaupat, return to **Tarkista ostokset → Arkistoi lista**. You can also use **Listan toiminnot (…) → Arkistoi lista** for an earlier order. Give it a name and confirm **Arkistoi ja tyhjennä**. Opening the shop alone leaves the list untouched. This saves the list as it appears in Ostoslista. Changes made only at the retailer and receipt amounts stay outside the snapshot.
+- The archive and the cleared list are saved together. The active list keeps its name, while other lists, saved meals and the catalogue are unchanged. Browse **Arkistoidut listat** on the empty screen or in **Listan toiminnot**. Search by product or list name and review the quantities recorded at archive time.
+- Choose **Käytä pohjana** to start with a fresh editable copy including groups and pending rows. An existing non-empty list stays available under **Vaihda listaa**. Photos and collection marks are excluded. The copy uses current product availability and pack sizes. Removing an archived template leaves copies intact.
+- Update all family devices to 29.0 or later before archiving. The first archived list upgrades the encrypted family document so older clients cannot overwrite archives. Archives sync as lists even when purchase history is off. Legacy single-list sharing clears the linked list and keeps the archive on the initiating device. Full browser backups include archives. Merging backups deduplicates them by ID.
+
 ## Version 28.0 — family sync
 
 1. On the device with the authoritative catalogue, export a backup first. Open **Asetukset → Jakaminen → Perhe ja synkronointi → Luo uusi perhe**. Pick a unique device nickname, review the data choices and select **Aloita synkronointi**. This browser profile manages invitations and removal. Keep its browser data. Credentials are excluded from backups. There is no password reset.

@@ -99,7 +99,7 @@ const topics = [
   [
     "Mitä uutta?",
     "star",
-    "Versiossa 28.0 voit yhdistää perheen puhelimet ja tietokoneen. Valitse Asetukset → Jakaminen → Perhe ja synkronointi.",
+    "Versiossa 29.0 voit arkistoida ostoslistan tilauksen jälkeen ja käyttää sitä seuraavan listan pohjana.",
     "?   →   Ohjeet millä tahansa välilehdellä",
     "Miten saan päivityksen?",
     "Avaa sovellus verkossa ja valitse Päivitä sovellus, kun uusi versio on valmis. Tallenna ensin keskeneräiset muutokset.",
@@ -113,9 +113,18 @@ const topics = [
     "Pidä sovellus auki luettelon siirron ajan. Muutokset tallentuvat myös ilman verkkoa ja siirtyvät yhteyden palatessa. Sulje avoin muokkaus nähdäksesi päivitykset. Pilvipainikkeesta näet laitteet, tilanteen ja palautuspisteet. Älä tyhjennä ylläpitäjän selaimen tietoja.",
     "sharing",
   ],
+  [
+    "Arkistoidut listat",
+    "archive",
+    "Kun olet vahvistanut tilauksen S-kaupoissa, palaa sovellukseen ja valitse Arkistoi lista. Voit nimetä pohjan ennen kuin tyhjennät nykyisen listan. Perhetilassa arkisto jaetaan listojen mukana.",
+    "Listan toiminnot → Arkistoidut listat → Käytä pohjana",
+    "Muuttuuko alkuperäinen pohja?",
+    "Saat muokattavan kopion ilman keräysmerkintöjä. Jos nykyisellä listalla on tuotteita, kopio avautuu erillisenä listana. Arkistointi ei kirjaa kuluja.",
+  ],
 ];
 export function helpTopic(context, tab) {
   const rules = [
+    [/arkisto/i, 12],
     [/perhe|synkronointi/i, 11],
     [/kuva|tunnist|käsiala|lue ostoslista/i, 2],
     [/sanakirja|valinnat/i, 4],

@@ -27,11 +27,9 @@ try {
   const press = (name, root = page) =>
     root.getByRole("button", { name, exact: true }).first().click();
   const setting = async (name) => {
-    const section = page
-      .locator("details.setting")
-      .filter({
-        has: page.locator("summary").getByText(name, { exact: true }),
-      });
+    const section = page.locator("details.setting").filter({
+      has: page.locator("summary").getByText(name, { exact: true }),
+    });
     if (!(await section.evaluate((e) => e.open)))
       await section.locator(":scope > summary").click();
   };
@@ -272,7 +270,7 @@ try {
     await page.context().setOffline(false);
     await press("Asetukset");
     await setting("Tietoja sovelluksesta");
-    await page.getByText("Ostoslista 28.0", { exact: true }).waitFor();
+    await page.getByText("Ostoslista 29.0", { exact: true }).waitFor();
     await page.getByText(/Offline-käyttö: valmis/).waitFor();
     await setting("Suosikit ja tuotevalinnat");
     const dictionary = page.waitForEvent("filechooser");
@@ -545,6 +543,36 @@ try {
       }),
       true,
     );
+    await press("Sulje", modal());
+    const rowCount = await page.locator("main .row").count();
+    assert.ok(rowCount > 0);
+    await press("Tarkista ostokset");
+    await press("Arkistoi lista", modal());
+    await modal().getByPlaceholder("Arkistonimi").fill("Testiostos");
+    await page.evaluate(() => {
+      const put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function (value, key) {
+        if (key === "state") {
+          IDBObjectStore.prototype.put = put;
+          throw new DOMException("Test", "QuotaExceededError");
+        }
+        return put.call(this, value, key);
+      };
+    });
+    await press("Arkistoi ja tyhjennä", modal());
+    await modal()
+      .getByText(/Tallennus epäonnistui/)
+      .waitFor();
+    assert.equal(await page.locator("main .row").count(), rowCount);
+    await press("Arkistoi ja tyhjennä", modal());
+    await page.locator(".empty").waitFor();
+    await page.reload();
+    await press("Arkistoidut listat");
+    await modal().getByText("Testiostos", { exact: true }).click();
+    await shot("archive");
+    await press("Käytä pohjana", modal());
+    await page.locator("main .row").first().waitFor();
+    assert.equal(await page.locator("main .row").count(), rowCount);
     assert.deepEqual(errors, []);
     console.log("Browser smoke OK");
   } catch (e) {
