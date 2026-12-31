@@ -19,3 +19,21 @@ new_sqlite_classes = ["Household"]
 name = "LIMIT"
 namespace_id = "7354130"
 simple = { limit = 60, period = 60 }
+
+[[durable_objects.bindings]]
+name = "FAMILIES"
+class_name = "Family"
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Family"]
+
+[[ratelimits]]
+name = "FAMILY_LIMIT"
+namespace_id = "7354131"
+simple = { limit = 600, period = 60 }
+
+[[ratelimits]]
+name = "CREATE_LIMIT"
+namespace_id = "7354132"
+simple = { limit = 6, period = 60 }

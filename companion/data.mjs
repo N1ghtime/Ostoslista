@@ -37,12 +37,32 @@ export const database = () =>
             a.onsuccess = () => ok(a.result);
             a.onerror = () => fail(a.error);
           }),
+        pruneParts: (keep) =>
+          new Promise((ok, fail) => {
+            const tx = db.transaction("files", "readwrite"),
+              store = tx.objectStore("files");
+            const cursor = store.openKeyCursor(
+              IDBKeyRange.bound("familyPart:", "familyPart;"),
+            );
+            cursor.onsuccess = () => {
+              const r = cursor.result;
+              if (r) {
+                if (!keep.has(r.key.slice("familyPart:".length)))
+                  store.delete(r.key);
+                r.continue();
+              }
+            };
+            tx.oncomplete = () => ok();
+            tx.onabort = () => fail(tx.error);
+          }),
         put: (values) =>
           new Promise((ok, fail) => {
             const tx = db.transaction("files", "readwrite");
             tx.oncomplete = () => ok();
             tx.onabort = () => fail(tx.error || Error("Tallennus keskeytyi"));
             try {
+              if (values.catalogue && !Object.hasOwn(values, "familyCatalog"))
+                tx.objectStore("files").put(true, "familyCatalogDirty");
               for (const [k, v] of Object.entries(values))
                 tx.objectStore("files").put(v, k);
             } catch (error) {
@@ -98,6 +118,25 @@ export async function catalogue(text, previous, { fullOnly, progress } = {}) {
       "Väärä pohjaversio.",
     );
   }
+  return validateProducts(h, previous, progress);
+}
+// The family transport already authenticates each part. Apply the same product,
+// image, dietary and price checks without serialising the whole file again.
+export async function familyProducts(products, meta) {
+  check(
+    Array.isArray(products) && products.length && products.length <= 100000,
+  );
+  for (const k of ["snapshot", "date", "source", "scope"])
+    if (meta[k] != null) check(label(meta[k]));
+  return validateProducts(
+    { ...meta, products, version: 2, mode: "full" },
+    null,
+    null,
+    true,
+  );
+}
+async function validateProducts(h, previous, progress, family = false) {
+  const full = h.version === 2 && h.mode === "full";
   const ids = new Set(),
     pictures = new Map(),
     products = new Map(full ? [] : previous?.products.map((p) => [p.sokId, p]));
@@ -135,11 +174,12 @@ export async function catalogue(text, previous, { fullOnly, progress } = {}) {
         /^data:image\/(?:jpeg|png|webp);base64,[\w+/=]+$/.test(p.imageRef) &&
           p.imageRef.length <= 131072,
       );
-      if (h.version === 2) {
+      if (h.version === 2 && !family) {
         check(p.picture === (await sha(p.imageRef)));
         pictures.set(p.picture, p.imageRef);
       }
     }
+    if (family) check(!p.picture);
     if (p.picture) {
       check(pictures.has(p.picture));
       p.imageRef = pictures.get(p.picture);

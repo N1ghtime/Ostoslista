@@ -1,0 +1,173 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { fixture } from "./family-fixture.mjs";
+import {
+  connectFamily,
+  parseInvitation,
+  inviteUrl,
+  grantHash,
+  newDevice,
+} from "../companion/family-wire.mjs";
+import { initial, blankList } from "../companion/data.mjs";
+import { secret } from "../companion/share.mjs";
+import { productRow } from "../companion/shop.mjs";
+import {
+  identify,
+  projectFamily,
+  applyFamily,
+  defaults,
+  combine,
+  normalize,
+} from "../companion/family-data.mjs";
+import {
+  publishCatalog,
+  pullCatalog,
+  mergeCatalog,
+} from "../companion/family-catalog.mjs";
+const product = { sokId: "999999991", pack: "1 l", name: "Synkkatesti" };
+async function start() {
+  const f = fixture(),
+    cfg = newDevice("Puhelin A"),
+    wire = await connectFamily(cfg, f.send);
+  const cipher = await wire.seal("state/1", { name: product.name });
+  await wire.api("create", {
+    device: cfg.device,
+    label: await wire.label(cfg.name),
+    cipher,
+  });
+  return { ...f, cfg, wire, cipher };
+}
+test("Single use, expiring family links, authenticated channels, role checks and stale writes", async () => {
+  const { sql, send, cfg, wire, cipher } = await start();
+  const ticket = secret(),
+    url = inviteUrl(cfg, ticket),
+    invite = parseInvitation(url);
+  assert.throws(() => parseInvitation(url + "x"));
+  assert.throws(() => parseInvitation(url.replace("github.io", "example.org")));
+  await assert.rejects(wire.open("catalog/1", cipher));
+  assert.equal((await wire.read("state")).value.name, product.name);
+  const add = async () => {
+    const guest = newDevice("Puhelin", invite),
+      other = await connectFamily(guest, send);
+    await other.api("join", {
+      device: guest.device,
+      label: await other.label(guest.name),
+      grant: await grantHash(ticket),
+    });
+    return { other, guest };
+  };
+  const grant = await grantHash(ticket);
+  await wire.api("invite", { grant });
+  sql("UPDATE ticket SET expires=1");
+  await assert.rejects(add(), { status: 403 });
+  await wire.api("invite", { grant });
+  const { other, guest } = await add();
+  await assert.rejects(add(), { status: 403 });
+  await assert.rejects(other.api("invite", { grant }), { status: 403 });
+  await assert.rejects(other.api("remove", { device: cfg.device }), {
+    status: 403,
+  });
+  await other.commit("state", 1, { name: "Banaani" });
+  await assert.rejects(wire.commit("state", 1, {}), { status: 409 });
+  await wire.api("remove", { device: guest.device });
+  await assert.rejects(other.api("poll"), { status: 403 });
+});
+test("Scope and device-only fields survive independent edits, additions and conflicts", () => {
+  const s = initial();
+  identify(s);
+  s.lists[0].photo = "abcd";
+  s.theme = "dark";
+  const item = productRow(product);
+  s.templates = [
+    {
+      name: "Ateria",
+      icon: "🍜",
+      servings: 1,
+      batches: 1,
+      base: 1,
+      parts: [item],
+    },
+  ];
+  s.week = { "2026-12-30": s.templates };
+  s.history = [{ name: "Yksityinen", count: 1 }];
+  s.pantry = [{ id: product.sokId, have: 0, target: 1, home: true }];
+  s.preferences = { test: product.sokId };
+  const base = projectFamily(s, defaults);
+  assert.equal(base.history, undefined);
+  assert.equal(base.theme, undefined);
+  assert.equal(base.lists[0].photo, undefined);
+  assert.equal(
+    projectFamily(s, { history: true }).history[0].name,
+    "Yksityinen",
+  );
+  assert.equal(projectFamily(s, {}).preferences, undefined);
+  assert.deepEqual(
+    normalize({ scope: defaults, v: 1, name: "Koti", data: base }).data,
+    base,
+  );
+  const left = structuredClone(base),
+    right = structuredClone(base);
+  left.lists[0].items.push(item);
+  right.lists[0].items.push(item);
+  left.week["2026-12-30"][0].servings = 3;
+  right.pantry[0].have = 1;
+  const { data, conflict } = combine(base, left, right, defaults);
+  assert.equal(conflict, false);
+  assert.equal(data.lists[0].items.length, 1);
+  assert.equal(data.week["2026-12-30"][0].servings, 3);
+  assert.equal(data.pantry[0].have, 1);
+  const result = applyFamily(s, data);
+  assert.equal(result.theme, "dark");
+  assert.equal(result.history.length, 1);
+  assert.equal(result.lists[0].photo, "abcd");
+  const x = structuredClone(data),
+    y = structuredClone(data);
+  x.lists[0].items[0].count = 3;
+  y.lists[0].items[0].count = 4;
+  const merged = combine(data, x, y, defaults);
+  assert.equal(merged.conflict, true);
+  assert.equal(merged.data.lists[0].items[0].count, 4);
+  s.lists.push(blankList());
+  identify(s);
+  assert.notEqual(s.lists[0].uid, s.lists[1].uid);
+});
+test("Encrypted catalogue resumes an interrupted upload and download and reuses pictures", async () => {
+  const { wire, calls } = await start();
+  const db = () => {
+    let rows = {};
+    return { get: (k) => rows[k], put: (r) => Object.assign(rows, r) };
+  };
+  const a = db(),
+    b = db(),
+    noop = () => {};
+  const cat = {
+    products: [
+      { ...product, imageRef: "data:image/png;base64,QUJD" },
+      { ...product, sokId: "999999992" },
+    ],
+  };
+  const stop = (op) => {
+    if (op === "Lähetetään" || op === "Vastaanotetaan") throw Error("offline");
+  };
+  await assert.rejects(publishCatalog(a, wire, cat, 0, stop), /offline/);
+  assert.equal((await wire.api("poll")).catalog, 0);
+  const { manifest } = await publishCatalog(a, wire, cat, 0, noop);
+  assert.equal(calls.filter((k) => k === "put").length, 3);
+  await assert.rejects(pullCatalog(b, wire, manifest, stop), /offline/);
+  const copy = await pullCatalog(b, wire, manifest, noop);
+  assert.equal(calls.filter((k) => k === "get").length, 3);
+  assert.equal(
+    copy.products.find((p) => p.sokId === product.sokId).imageRef,
+    cat.products[0].imageRef,
+  );
+  const edit = structuredClone(cat);
+  edit.products[1].pack = "2 l";
+  await publishCatalog(a, wire, edit, 1, noop);
+  assert.equal(calls.filter((k) => k === "put").length, 4);
+  const edit2 = structuredClone(cat);
+  edit2.products[0].pack = "3 l";
+  assert.equal(mergeCatalog(cat, edit, edit2).conflict, false);
+  edit2.products[1].pack = "4 l";
+  assert.equal(mergeCatalog(cat, edit, edit2).conflict, true);
+  await assert.rejects(pullCatalog(a, wire, { ...manifest, count: 5 }, noop));
+});

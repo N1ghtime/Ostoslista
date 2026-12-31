@@ -26,7 +26,11 @@ for (const [file, hash] of Object.entries({
   await fs.writeFile(out + file, b);
 }
 await fs.copyFile("ocr/words.txt", out + "words.txt");
-files.push("words.txt");
+await fs.copyFile(
+  "build/vendor/qrcode-generator/dist/qrcode.mjs",
+  out + "qrcode.mjs",
+);
+files.push("words.txt", "qrcode.mjs");
 for (const f of [
   "ort.wasm.min.mjs",
   "ort-wasm-simd-threaded.wasm",

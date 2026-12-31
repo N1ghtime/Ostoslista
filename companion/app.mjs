@@ -1,3 +1,7 @@
+import { FamilySync } from "./family-sync.mjs";
+import { displaySync, syncButton, familyDialog } from "./family-ui.mjs";
+import { identify } from "./family-data.mjs";
+let family, familyInvite;
 import { readDictionary, dictionaryChanges } from "./dictionary.mjs";
 import { setup, connectionLabel } from "./release.mjs";
 import { readCatalogueFile, storeCatalogue } from "./catalogue-ui.mjs";
@@ -192,6 +196,10 @@ let rooms = [],
   syncing = false,
   syncTimer,
   incomingInvite;
+if (location.hash.startsWith("#perhe=")) {
+  familyInvite = location.href;
+  historyReplace();
+}
 if (location.hash.startsWith("#koti=")) {
   incomingInvite = location.href;
   historyReplace();
@@ -224,6 +232,7 @@ function reindex() {
   map = new Map(index.map(({ p }) => [p.sokId, p]));
 }
 function save() {
+  if (family?.config) identify(s);
   unsaved = true;
   const snap = clone(validate(s));
   return db
@@ -237,6 +246,7 @@ function save() {
     })
     .then(() => {
       unsaved = false;
+      family?.changed();
     })
     .catch(() => {
       unsaved = true;
@@ -270,7 +280,7 @@ async function start() {
   try {
     db = await database();
     const saved = await db.get("state");
-    s = saved || { ...initial(), seenRelease: "27" };
+    s = saved || { ...initial(), seenRelease: "28" };
     onboarding = await setup(
       db,
       !saved,
@@ -313,10 +323,63 @@ async function start() {
         polled: 0,
       }))
       .filter((r) => r.linked);
+    family = new FamilySync({
+      db,
+      state: () => s,
+      products: () => c,
+      blocked: () => unsaved || syncing,
+      legacy: () =>
+        rooms.map(({ linked, ...room }) => ({
+          ...room,
+          index: s.lists.indexOf(linked),
+        })),
+      warn: flash,
+      restore,
+      notify: () => displaySync(family),
+      install(next, catalog, activate) {
+        const rebuild =
+          catalog ||
+          ["store", "favorites", "history", "links"].some(
+            (k) => next && JSON.stringify(next[k]) !== JSON.stringify(s[k]),
+          );
+        if (activate) {
+          rooms = [];
+          tab = 0;
+        }
+        if (next) {
+          const old = current(),
+            i = next.lists.findIndex((l) => l.uid === old.uid);
+          if (i >= 0) {
+            for (const k of Object.keys(old)) delete old[k];
+            Object.assign(old, next.lists[i]);
+            next.lists[i] = old;
+          } else document.querySelector(".tour[open]")?.close();
+          Object.assign(s, next);
+          undoEdit = undoRemoval = null;
+        }
+        if (catalog) c = catalog;
+        if (rebuild) reindex();
+        render();
+        document.querySelector(".tour[open]")?.refreshCart(map);
+        displaySync(family);
+      },
+    });
+    await family.start();
+    helpButton.before(syncButton(family));
+    displaySync(family);
     reindex();
     render();
+    if (familyInvite) {
+      familyDialog(family, familyInvite);
+      familyInvite = null;
+    }
     if (incomingInvite) shareDialog(incomingInvite);
     window.addEventListener("hashchange", () => {
+      if (location.hash.startsWith("#perhe=")) {
+        const url = location.href;
+        historyReplace();
+        familyDialog(family, url);
+      }
       if (location.hash.startsWith("#koti=")) {
         const url = location.href;
         historyReplace();
@@ -402,20 +465,20 @@ function render() {
   main.replaceChildren([shopping, groups, weekView, settings][tab]());
   if (
     tab === 0 &&
-    s.seenRelease !== "27" &&
+    s.seenRelease !== "28" &&
     !onboarding.banner() &&
     s.lists.some((l) => l.items.length || l.groups.length)
   )
     main.prepend(
       split(
         btn(
-          "Mitä uutta versiossa 27?",
+          "Mitä uutta versiossa 28?",
           () => showHelp("", true),
           "plain",
           "help",
         ),
         tool("close", "Piilota päivitysuutiset", () => {
-          s.seenRelease = "27";
+          s.seenRelease = "28";
           return changed();
         }),
       ),
@@ -961,7 +1024,8 @@ function daily() {
     stats,
     index,
     list: current(),
-    collector: rooms.find((r) => r.linked === current())?.device,
+    collector:
+      family?.config?.name || rooms.find((r) => r.linked === current())?.device,
     onClose: () => syncRoom(),
     changed,
     picture,
@@ -1159,6 +1223,9 @@ function shopping() {
       tool("share", "Jaa lista", () => shareDialog()),
       tool("more", "Listan toiminnot", more),
     ),
+    family?.config &&
+      s.lists.length > 1 &&
+      btn("Vaihda listaa · " + s.lists.length, manageLists, "tint", "list"),
     room &&
       btn(
         "Yhteinen lista · " +
@@ -1290,6 +1357,27 @@ function manageLists() {
       ),
     ),
   );
+  if (s.lists.length > 1 && !rooms.some((r) => r.linked === current()))
+    body.append(
+      btn(
+        "Poista lista",
+        () => {
+          if (
+            !confirm(
+              family.config
+                ? "Poistetaanko lista kaikilta perheen laitteilta?"
+                : "Poistetaanko lista?",
+            )
+          )
+            return;
+          removeEntry(s.lists, s.current, "Lista poistettu");
+          s.current = 0;
+          close();
+          return changed();
+        },
+        "danger",
+      ),
+    );
   s.lists.forEach((l, i) =>
     body.append(
       tile(
@@ -2444,6 +2532,7 @@ async function importDictionary(file) {
     const { changes } = dictionaryChanges(s, dict, overwrite);
     await db.put({ state: validate({ ...s, ...changes }) });
     Object.assign(s, changes);
+    family.changed();
     close();
     render();
     flash("Sanakirja tallennettu");
@@ -2490,6 +2579,7 @@ function settings() {
         });
         s.quotes = quotes;
         c = updated;
+        family.changed(true);
         reindex();
         render();
         flash("Luettelo päivitetty");
@@ -2501,6 +2591,7 @@ function settings() {
     if (confirm("Palautetaanko edellinen luettelo?")) {
       await db.put({ previousCatalogue: c, catalogue: old });
       c = old;
+      family.changed(true);
       reindex();
       render();
     }
@@ -2771,7 +2862,7 @@ function settings() {
   const last = onboarding.exportedAt();
   const top = div(
     "setup-card stack tight",
-    split(title("Asetukset"), bold("27.0")),
+    split(title("Asetukset"), bold("28.0")),
     bold(s.pickup || "Valitse noutomyymälä"),
     note(
       index.length +
@@ -2814,6 +2905,17 @@ function settings() {
       "Jakaminen",
       "share",
       panel(
+        btn(
+          "Perhe ja synkronointi",
+          () => familyDialog(family),
+          "tint full",
+          "cloud",
+        ),
+        el(
+          "small",
+          "family-state",
+          family.config ? family.status : "Yhdistä puhelimet ja tietokone",
+        ),
         note("Jaa nykyinen lista tai lähetä kopio."),
         btn("Jaa lista", () => shareDialog()),
       ),
@@ -2867,6 +2969,7 @@ function manualProduct(seed = {}, existing, refresh) {
     });
     s.quotes = quotes;
     c = updated;
+    family.changed(true);
     if (!s.store && p.prices?.length === 1) s.store = p.prices[0].store;
     reindex();
     await changed("Tuote tallennettu");
@@ -2923,6 +3026,15 @@ function restore(incoming) {
             )
               return;
           }
+          if (family.config) {
+            if (
+              !confirm(
+                "Palautus muuttaa myös perheen jaettuja tietoja. Jatketaanko?",
+              )
+            )
+              return;
+            identify(state);
+          }
           await db.put({
             previous: s,
             state,
@@ -2933,6 +3045,7 @@ function restore(incoming) {
           undoEdit = null;
           undoRemoval = null;
           s = state;
+          family.changed();
           reindex();
           close();
           render();
@@ -3007,6 +3120,7 @@ function importPersonal({ next, history, conflicts, added, pickup, count }) {
           state,
         });
         c = next;
+        family.changed(true);
         s.history = rows;
         s.quotes = state.quotes;
         s.store = state.store;
@@ -4120,6 +4234,23 @@ function shareDialog(invite = "") {
     body.append(
       note("Yhteiskäyttö toimii verkkoversiossa."),
       link("Avaa verkkoversio", "https://n1ghtime.github.io/Ostoslista/"),
+    );
+    return;
+  }
+  body.append(
+    btn(
+      "Perhe ja synkronointi",
+      () => {
+        close();
+        familyDialog(family);
+      },
+      "tint",
+      "cloud",
+    ),
+  );
+  if (family.config) {
+    body.append(
+      note("Perhetila on käytössä. Yksittäisiä listoja voi lähettää kopioina."),
     );
     return;
   }

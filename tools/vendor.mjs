@@ -3,6 +3,11 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 const packages = [
   [
+    "qrcode-generator",
+    "2.0.4",
+    "mZSiP6RnbHl4xL2Ap5HfkjLnmxfKcPWpWe/c+5XxCuetEenqmNFf1FH/ftXPCtFG5/TDobjsjz6sSNL0Sr8Z9g==",
+  ],
+  [
     "onnxruntime-web",
     "1.22.0",
     "Ud/+EBo6mhuaQWt/OjaOk0iNWjXqJoeeMFr6xQEERZdIZH2OWpGzuujz7lfuOBjUa6TEE/sc4nb7Da5dNL34fg==",
@@ -19,6 +24,7 @@ const packages = [
   ],
 ];
 for (const [name, v, hash] of packages) {
+  if (process.argv[2] && process.argv[2] !== name) continue;
   const dir = "build/vendor/" + name;
   await fs.mkdir(dir, { recursive: true });
   const response = await fetch(

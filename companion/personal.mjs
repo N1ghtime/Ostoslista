@@ -246,7 +246,7 @@ export function productLink(row) {
     return null;
   return "https://www.s-kaupat.fi/tuote/" + row.slug + "/" + row.ean;
 }
-function cleanRows(rows) {
+export function cleanRows(rows) {
   check(Array.isArray(rows) && rows.length <= 100000);
   return rows.map(
     ({ name, ean, frequency, weight, slug, events: historyEvents }) => {
