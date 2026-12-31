@@ -99,14 +99,24 @@ const topics = [
   [
     "Mitä uutta?",
     "star",
-    "Versio 27.0 tuo haettavat ohjeet, osastoittain järjestetyn listan, kuvien rajauksen ja monisivuisen tunnistuksen. Aterioille on kaksi näkymää ja viikon voi kopioida.",
+    "Versiossa 28.0 voit yhdistää perheen puhelimet ja tietokoneen. Valitse Asetukset → Jakaminen → Perhe ja synkronointi.",
     "?   →   Ohjeet millä tahansa välilehdellä",
     "Miten saan päivityksen?",
     "Avaa sovellus verkossa ja valitse Päivitä sovellus, kun uusi versio on valmis. Tallenna ensin keskeneräiset muutokset.",
   ],
+  [
+    "Perhe ja synkronointi",
+    "cloud",
+    "Luo perhe ensin laitteella, jonka luetteloa haluat käyttää. Valitse jaettavat tiedot. Avaa jokaisessa muussa selaimessa oma 15 minuutin kertakutsu. Voit myös lukea QR-koodin kameralla tai liittää koodin kohdassa Liity perheeseen.",
+    "Asetukset → Jakaminen → Perhe ja synkronointi",
+    "Milloin muutokset näkyvät?",
+    "Pidä sovellus auki luettelon siirron ajan. Muutokset tallentuvat myös ilman verkkoa ja siirtyvät yhteyden palatessa. Sulje avoin muokkaus nähdäksesi päivitykset. Pilvipainikkeesta näet laitteet, tilanteen ja palautuspisteet. Älä tyhjennä ylläpitäjän selaimen tietoja.",
+    "sharing",
+  ],
 ];
 export function helpTopic(context, tab) {
   const rules = [
+    [/perhe|synkronointi/i, 11],
     [/kuva|tunnist|käsiala|lue ostoslista/i, 2],
     [/sanakirja|valinnat/i, 4],
     [/luettelo|tuotesivu/i, 3],

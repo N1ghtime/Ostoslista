@@ -1320,3 +1320,36 @@ canvas {
   font-weight: 450;
   color: var(--muted);
 }
+
+.bar > .icon + .icon {
+  margin-left: 0;
+}
+#family-status[hidden] {
+  display: none;
+}
+#family-status[data-state="ready"] {
+  color: var(--green);
+}
+#family-status[data-state="busy"] {
+  color: #368ad1;
+}
+#family-status:is([data-state="error"], [data-state="offline"]) {
+  color: #cb6645;
+}
+.family-qr {
+  width: min(230px, 100%);
+  height: auto;
+  align-self: center;
+  image-rendering: pixelated;
+}
+.family-roster b {
+  overflow-wrap: anywhere;
+}
+.family-state {
+  font-weight: 600;
+}
+@media (max-width: 400px) {
+  .bar:has(#family-status:not([hidden])) .brand img {
+    display: none;
+  }
+}
