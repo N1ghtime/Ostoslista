@@ -14,6 +14,8 @@ export const div = (c, ...a) => el("div", c, ...a),
   note = (t) => el("p", "muted", t),
   warning = (t) => el("p", "warn", t);
 const svg = {
+  help: "M12 22a10 10 0 1 1 0-20 10 10 0 0 1 0 20M9 9a3 3 0 1 1 4 3c-1 .4-1 1-1 2M12 17h.01",
+  more: "M5 12h.2M12 12h.2M19 12h.2",
   calendar: "M4 5h16v16H4zM8 3v4m8-4v4M4 10h16M8 14h2m4 0h2m-8 3h2",
   star: "M12 2l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z",
   share:
@@ -64,7 +66,15 @@ export const run = (f) => async (e) => {
   try {
     await f(e);
   } catch (err) {
-    flash(err.message || "Toiminto epäonnistui.");
+    flash(
+      err.name === "QuotaExceededError"
+        ? "Tallennustila loppui. Vie varmuuskopio ja vapauta tilaa."
+        : err instanceof SyntaxError
+          ? "Tiedostoa ei voi lukea. Tarkista tiedostomuoto ja lataa tiedosto uudelleen."
+          : err.name === "NetworkError" || err.message === "Failed to fetch"
+            ? "Tarkista verkkoyhteys ja yritä uudelleen."
+            : err.message || "Toiminto epäonnistui.",
+    );
   }
 };
 export function btn(label, fn, cls = "", symbol) {
@@ -127,16 +137,76 @@ export function step(n, fn, label = "Määrä") {
     btn("+", () => change(n + 1)),
   );
 }
+let helpHandler;
+export function enableHelp(handler) {
+  helpHandler = handler;
+}
+const openDialogs = () => [...document.querySelectorAll("dialog[open]")];
+// Keep a single back entry while one or more dialogs are active.
+function armBack() {
+  if (openDialogs().length && !window.history.state?.dialog)
+    window.history.pushState({ dialog: true }, "");
+}
+if (typeof window !== "undefined")
+  window.addEventListener("popstate", () => {
+    const top = openDialogs().at(-1);
+    if (top && !window.history.state?.dialog) {
+      top.requestDismiss();
+      armBack();
+    }
+  });
 export function modal(name) {
   const body = stack(),
     foot = el("footer", "actions"),
     d = el("dialog");
   d.setAttribute("aria-label", name);
   const close = () => d.close();
-  d.append(split(title(name), tool("close", "Sulje", close)), body, foot);
+  if (
+    [
+      "Uusi tuote",
+      "Muokkaa tuotetta",
+      "Päivätavoitteet",
+      "Kirjaa ostos",
+      "Valitse ateria",
+      "Perusainekset",
+    ].includes(name)
+  ) {
+    let dirty = false;
+    d.addEventListener("input", () => (dirty = true));
+    d.guard = () => !dirty || confirm("Hylätäänkö tallentamattomat muutokset?");
+  }
+  d.requestDismiss = () => {
+    if (!d.guard || d.guard()) close();
+  };
+  d.oncancel = (e) => {
+    e.preventDefault();
+    d.requestDismiss();
+  };
+  d.append(
+    split(
+      title(name),
+      line(
+        helpHandler &&
+          name !== "Ohjeet" &&
+          tool("help", "Ohjeet", () => helpHandler(name)),
+        tool("close", "Sulje", () => d.requestDismiss()),
+      ),
+    ),
+    body,
+    foot,
+  );
   document.body.append(d);
-  d.onclose = () => d.remove();
+  d.onclose = () => {
+    if (!d.parked && !d.open) d.remove();
+  };
+  d.resume = () => {
+    d.parked = false;
+    document.body.append(d);
+    d.showModal();
+    armBack();
+  };
   d.showModal();
+  armBack();
   return { body, foot, close, d };
 }
 export const tile = (pic, name, sub, fn, tail = icon("next")) => {

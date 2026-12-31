@@ -1,0 +1,169 @@
+import {
+  modal,
+  el,
+  btn,
+  note,
+  input,
+  div,
+  icon,
+  bold,
+  actions,
+} from "./ui.mjs";
+const topics = [
+  [
+    "Aloittaminen",
+    "settings",
+    "Valitse noutomyymälä ja tarkista hintojen lähde. Voit kokeilla sovellusta heti aloitusvalikoimalla.",
+    "Asetukset → Kauppa ja tuoteluettelo",
+    "Miksi tuote puuttuu?",
+    "Tuo oma luettelo ja tarkista aktiiviset suodattimet sekä ruokarajoitteet.",
+    "store",
+  ],
+  [
+    "Ostoslista",
+    "list",
+    "Hae tuote ja napauta sitä. Valitse määrä ja paina Lisää tai pyyhkäise oikealle. Palaa listalle painamalla Valmis. Muuta valintaa napauttamalla tuotteen nimeä.",
+    "−   2   +   →   Lisää",
+    "Miten poistan tuotteen?",
+    "Pyyhkäise vasemmalle tai paina rivin rastia. Kumoa palauttaa viimeksi poistetun rivin.",
+  ],
+  [
+    "Käsialantunnistus",
+    "camera",
+    "Kuvaa koko paperi suoraan ylhäältä. Siirrä rajauksen kulmia tarvittaessa. Tarkista ensin epävarmat rivit ja vahvista haluamasi tuotteet.",
+    "omena 3x   →   3 omenaa",
+    "Voinko kuvata monta sivua?",
+    "Valitse useita kuvia tai lisää sivu esikatselussa. Käytä vain yhtä kuvaa kustakin sivusta. Tarkista toistuvat tuotteet.",
+    "scan",
+  ],
+  [
+    "Tuoteluettelo",
+    "cart",
+    "Avaa Tuo luettelo ja valitse JSON tai koko ZIP. Pidä välilehti auki, tarkista muutokset ja hyväksy tuonti. Vie luettelo erikseen varmuuskopiosta.",
+    "ZIP   →   Esikatselu   →   Yhdistä",
+    "Entä jos tuonti epäonnistuu?",
+    "Tarkista, että lataus valmistui ja laitteessa on tilaa. Voit tuoda pienemmät lisäykset yksitellen.",
+    "store",
+  ],
+  [
+    "Sanakirja ja suosikit",
+    "star",
+    "Muista kirjoitusasu korjaa käsialan tulkintaa. Muista valinta yhdistää hakusanan tuotteeseen. Tähti lisää tuotteen suosikkeihin.",
+    "Tuo luettelo   →   Tuo sanakirja",
+    "Miten poistan väärän valinnan?",
+    "Avaa muistetut valinnat ja valitse Unohda. Tarkista myös mahdollinen pakkauskoko.",
+    "prefs",
+  ],
+  [
+    "Ateriat ja reseptit",
+    "groups",
+    "Luo ryhmä tai liitä reseptin linkki. Tarkista ainekset ja valitse puuttuvat tuotteet. Muuta annoksia ennen lisäämistä.",
+    "4 annosta × 2 erää = 8 annosta",
+    "Muuttuuko tallennettu ateria?",
+    "Listalla muokkaaminen koskee vain kyseistä kopiota. Alkuperäistä muokataan Ateriat-välilehdellä. Jos linkki ei toimi, liitä ainekset tekstinä.",
+  ],
+  [
+    "Viikkosuunnitelma",
+    "calendar",
+    "Valitse päivä ja Ateria. Aseta annokset ja aterian ajankohta. Avaa suunniteltu ateria siirtääksesi tai kopioidaksesi sen.",
+    "Viikko   →   Esikatsele   →   Luo lista",
+    "Miksi määrä poikkeaa reseptistä?",
+    "Ostokset pyöristetään kokonaisiin pakkauksiin. Tarkista kotivarasto ja yhdistetyt määrät ennen listan luontia.",
+  ],
+  [
+    "Perheen yhteinen lista",
+    "share",
+    "Avaa Jaa lista ja luo kutsu. Lähetä linkki vain luotetuille henkilöille. Linkin saaja voi lukea ja muokata listaa.",
+    "Jaa lista   →   Kutsulinkki",
+    "Miksi en näe muutoksia?",
+    "Tarkista verkkoyhteys ja synkronoinnin tila. Kauppatila päivittyy automaattisesti. Keräysmerkinnässä näkyy laitteen nimi. Paikallinen kopio ei synkronoidu.",
+    "sharing",
+  ],
+  [
+    "Kauppatila ja S-kaupat",
+    "cart",
+    "Kauppatilassa napauta kerättyä tuotetta. Muokkaa osastojen järjestystä oman myymäläsi mukaan. Verkko-ostoksiin avaa Siirry S-kauppaan ja tarkista valinnat.",
+    "Tarkista   →   Siirry S-kauppaan",
+    "Tekeekö sovellus tilauksen?",
+    "Vahvistat itse tuotteet, hinnat, noutoajan ja maksun S-kaupoissa.",
+  ],
+  [
+    "Varmuuskopiot ja laitteet",
+    "settings",
+    "Vie varmuuskopio sekä tuoteluettelo ennen selaintietojen tyhjennystä. Siirrä tiedostot yksityisesti uudelle laitteelle. Tuo luettelo ja valitse Palauta.",
+    "Vie varmuuskopio   +   Vie luettelo",
+    "Voinko yhdistää kahden laitteen tiedot?",
+    "Voit valita ristiriitojen käsittelytavan esikatselussa. Korvaa kaikki vaihtaa nykyiset tiedot tuodun kopion tietoihin.",
+    "backup",
+  ],
+  [
+    "Mitä uutta?",
+    "star",
+    "Versio 27.0 tuo haettavat ohjeet, osastoittain järjestetyn listan, kuvien rajauksen ja monisivuisen tunnistuksen. Aterioille on kaksi näkymää ja viikon voi kopioida.",
+    "?   →   Ohjeet millä tahansa välilehdellä",
+    "Miten saan päivityksen?",
+    "Avaa sovellus verkossa ja valitse Päivitä sovellus, kun uusi versio on valmis. Tallenna ensin keskeneräiset muutokset.",
+  ],
+];
+export function helpTopic(context, tab) {
+  const rules = [
+    [/kuva|tunnist|käsiala|lue ostoslista/i, 2],
+    [/sanakirja|valinnat/i, 4],
+    [/luettelo|tuotesivu/i, 3],
+    [/kutsu|jaa lista|yhteinen/i, 7],
+    [/kauppatila|tarkista ostokset/i, 8],
+    [/viikko|ateria|päivä/i, 6],
+    [/resepti|ryhmä|aines/i, 5],
+    [/varmuus|palauta/i, 9],
+    [/tuote|haku/i, 1],
+  ];
+  return rules.find(([re]) => re.test(context))?.[1] ?? [1, 5, 6, 0][tab];
+}
+export function help(context, tab, go, current = false) {
+  const { body, foot, close, d } = modal("Ohjeet");
+  const focus = current ? 10 : helpTopic(context, tab),
+    q = input("", "Hae ohjeista"),
+    area = div("stack tight");
+  d.classList.add("help");
+  function show() {
+    const key = q.value.trim().toLocaleLowerCase("fi");
+    area.replaceChildren();
+    for (const i of [focus, ...topics.keys()].filter(
+      (v, i, a) => a.indexOf(v) === i,
+    )) {
+      const [name, symbol, info, sample, question, answer, section] = topics[i];
+      if (!topics[i].join(" ").toLocaleLowerCase("fi").includes(key)) continue;
+      const detail = el(
+        "details",
+        "box",
+        el("summary", "line", icon(symbol), name),
+        div(
+          "stack tight",
+          el("p", "", info),
+          div("example line", icon(symbol), bold(sample)),
+          el("details", "", el("summary", "", question), note(answer)),
+          section &&
+            !context &&
+            btn(
+              "Avaa asetukset",
+              () => {
+                close();
+                go(section);
+              },
+              "tint",
+            ),
+        ),
+      );
+      detail.open = key ? area.childElementCount === 0 : i === focus;
+      area.append(detail);
+    }
+    if (!area.childElementCount)
+      area.append(
+        note("Ei osumia. Kokeile esimerkiksi sanaa kuva tai luettelo."),
+      );
+  }
+  q.oninput = show;
+  body.append(q, area);
+  show();
+  foot.append(btn("Valmis", close, "primary full"));
+}
