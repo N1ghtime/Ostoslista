@@ -218,13 +218,13 @@ export class FamilySync {
     this.schedule(0);
   }
   async disconnect(restore) {
-    check(
-      !this.busy && !this.ending,
-      "Odota meneillään olevan tarkistuksen päättymistä.",
-    );
+    if (!this.config || this.ending) return;
     this.ending = true;
     clearTimeout(this.timer);
     try {
+      // Opening the dashboard starts a poll. Drain it before clearing the
+      // connection so a late reply cannot restore state after disconnect.
+      await this.busy;
       const cfg = this.config;
       const legacy = (await this.db.get("familyLegacy")) || [];
       const before =
@@ -283,7 +283,10 @@ export class FamilySync {
       this.notify();
       return;
     }
-    this.busy = true;
+    let finished;
+    this.busy = new Promise((resolve) => {
+      finished = resolve;
+    });
     this.again = false;
     let delay = Date.now() - this.lastActivity < 120000 ? 2300 : 12000;
     try {
@@ -384,7 +387,8 @@ export class FamilySync {
       this.error = describe(e);
       delay = e.status === 409 ? 350 : e.status === 429 ? 60000 : 10000;
     } finally {
-      this.busy = false;
+      this.busy = null;
+      finished();
       this.notify();
       this.schedule(this.again ? 150 : delay);
     }
