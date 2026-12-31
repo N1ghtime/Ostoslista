@@ -26,7 +26,7 @@ async function device(width = 390) {
     errors.push(e.message);
   });
 
-  await p.route("**/*", (route) => {
+  await p.route("**/*", async (route) => {
     const r = route.request(),
       url = r.url();
     if (url.startsWith(root)) {
@@ -47,6 +47,10 @@ async function device(width = 390) {
     if (r.method() === "OPTIONS")
       return route.fulfill({ status: 204, headers });
     const { status, data } = server.post(r.headers(), r.postData());
+    if (p.holdPoll && r.postDataJSON().action === "poll") {
+      p.holdPoll.resolve();
+      await p.releasePoll.promise;
+    }
     return route.fulfill({ status, headers, json: data || {} });
   });
   return p;
@@ -225,7 +229,18 @@ try {
   await click(a, "Poista laite");
   await b.waitForSelector("#family-status[data-state=error]");
   await a.getByText("Palautus ja yhteyden poisto", { exact: true }).click();
+  a.holdPoll = Promise.withResolvers();
+  a.releasePoll = Promise.withResolvers();
+  await click(a, "Päivitä nyt");
+  await a.holdPoll.promise;
   await click(a, "Poista perhe");
+  await a
+    .locator("dialog[open]")
+    .getByText("Yhteyttä poistetaan…", { exact: true })
+    .waitFor();
+  assert.equal(server.sql("SELECT * FROM member").length, 2);
+  a.releasePoll.resolve();
+  await a.waitForSelector("#family-status", { state: "hidden" });
   await c.waitForSelector("#family-status[data-state=error]");
   assert.equal(server.sql("SELECT * FROM part").length, 0);
   assert.equal(server.sql("SELECT * FROM member").length, 0);

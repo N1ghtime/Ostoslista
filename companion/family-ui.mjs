@@ -31,6 +31,7 @@ const format = (t) =>
 const live = location.origin === "https://n1ghtime.github.io";
 function label(f) {
   if (!f.config) return "Perhe ja synkronointi";
+  if (f.ending) return "Yhteyttä poistetaan…";
   if (f.revoked) return "Laitteen yhteys poistettu";
   if (!navigator.onLine) return "Ei verkkoyhteyttä · tallennettu laitteelle";
   if (f.error || f.catError) return f.error || f.catError;
@@ -380,7 +381,13 @@ export function familyDialog(f, url = "") {
               )
             )
               return;
-            await f.disconnect(restore);
+            const ending = f.disconnect(restore);
+            displaySync(f);
+            try {
+              await ending;
+            } finally {
+              displaySync(f);
+            }
           },
           "danger",
         ),
