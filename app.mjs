@@ -1,3 +1,5 @@
+import { hasRows } from "./archive.mjs";
+import { confirmArchive, openArchives } from "./archive-ui.mjs";
 import { FamilySync } from "./family-sync.mjs";
 import { displaySync, syncButton, familyDialog } from "./family-ui.mjs";
 import { identify } from "./family-data.mjs";
@@ -231,10 +233,10 @@ function reindex() {
   );
   map = new Map(index.map(({ p }) => [p.sokId, p]));
 }
-function save() {
-  if (family?.config) identify(s);
+function save(next = s) {
+  if (family?.config) identify(next);
+  const snap = clone(validate(next));
   unsaved = true;
-  const snap = clone(validate(s));
   return db
     .put({
       state: snap,
@@ -247,11 +249,50 @@ function save() {
     .then(() => {
       unsaved = false;
       family?.changed();
+      return true;
     })
     .catch(() => {
-      unsaved = true;
+      unsaved = next === s;
       flash("Tallennus epäonnistui. Vie varmuuskopio ennen sulkemista.");
     });
+}
+async function saveArchive(next, message) {
+  check(
+    !syncing && !unsaved,
+    "Odota tallennuksen päättymistä ja yritä uudelleen.",
+  );
+  const old = current(),
+    index = s.current;
+  if (!(await save(next))) return false;
+  // Single-list shares track the active object by identity.
+  if (next.lists[index] !== old) {
+    for (const k of Object.keys(old)) delete old[k];
+    Object.assign(old, next.lists[index]);
+    next.lists[index] = old;
+  }
+  Object.assign(s, next);
+  undoRemoval = undoEdit = null;
+  render();
+  scrollTo(0, 0);
+  setTimeout(() => flash(message), 0);
+  if (rooms.some(pendingSync)) setTimeout(() => syncRoom(), 600);
+  return true;
+}
+function archiveButton(close) {
+  const shared = family.config
+    ? "family"
+    : rooms.some((r) => r.linked === current())
+      ? "room"
+      : "";
+  return btn(
+    "Arkistoi lista",
+    () => confirmArchive(s, map, shared, saveArchive, close),
+    "tint",
+    "archive",
+  );
+}
+function showArchives() {
+  openArchives(s, !!family.config, saveArchive);
 }
 async function changed(msg) {
   if (undoEdit?.saved) undoEdit = null;
@@ -280,7 +321,7 @@ async function start() {
   try {
     db = await database();
     const saved = await db.get("state");
-    s = saved || { ...initial(), seenRelease: "28" };
+    s = saved || { ...initial(), seenRelease: "29" };
     onboarding = await setup(
       db,
       !saved,
@@ -465,20 +506,20 @@ function render() {
   main.replaceChildren([shopping, groups, weekView, settings][tab]());
   if (
     tab === 0 &&
-    s.seenRelease !== "28" &&
+    s.seenRelease !== "29" &&
     !onboarding.banner() &&
     s.lists.some((l) => l.items.length || l.groups.length)
   )
     main.prepend(
       split(
         btn(
-          "Mitä uutta versiossa 28?",
+          "Mitä uutta versiossa 29?",
           () => showHelp("", true),
           "plain",
           "help",
         ),
         tool("close", "Piilota päivitysuutiset", () => {
-          s.seenRelease = "28";
+          s.seenRelease = "29";
           return changed();
         }),
       ),
@@ -1185,12 +1226,26 @@ function shopping() {
         img,
         title("Mitä ostetaan tänään?"),
         note("Hae tuote, lisää oma ryhmä tai tuo reseptin ainekset listalle."),
+        !!s.archives?.length &&
+          btn("Arkistoidut listat", showArchives, "tint full", "archive"),
       ),
     );
   }
   lastAmounts.set(l, new Map(cart.lines.map((x) => [x.id, x.count])));
   const more = () => {
     const { body, close } = modal("Listan toiminnot");
+    if (hasRows(l)) body.append(archiveButton(close));
+    body.append(
+      btn(
+        "Arkistoidut listat",
+        () => {
+          close();
+          showArchives();
+        },
+        "",
+        "archive",
+      ),
+    );
     body.append(
       btn(
         "Hallitse listoja",
@@ -1223,8 +1278,7 @@ function shopping() {
       tool("share", "Jaa lista", () => shareDialog()),
       tool("more", "Listan toiminnot", more),
     ),
-    family?.config &&
-      s.lists.length > 1 &&
+    s.lists.length > 1 &&
       btn("Vaihda listaa · " + s.lists.length, manageLists, "tint", "list"),
     room &&
       btn(
@@ -1485,6 +1539,7 @@ async function preview() {
         foot.append(warning(e.message));
       }
     }
+    if (hasRows(list)) foot.append(archiveButton(close));
   }
   function editLine(sources, originalCount) {
     const editor = modal("Muokkaa tuotetta");
@@ -2862,7 +2917,7 @@ function settings() {
   const last = onboarding.exportedAt();
   const top = div(
     "setup-card stack tight",
-    split(title("Asetukset"), bold("28.0")),
+    split(title("Asetukset"), bold("29.0")),
     bold(s.pickup || "Valitse noutomyymälä"),
     note(
       index.length +
@@ -2994,7 +3049,9 @@ function restore(incoming) {
       incoming.templates.length +
         " ryhmää · " +
         (incoming.withoutLists ? 0 : incoming.lists.length) +
-        " listaa",
+        " listaa · " +
+        (incoming.archives?.length || 0) +
+        " arkistossa",
     ),
     note("Ristiriitoja " + hits.length + " · " + hits.slice(0, 20).join(", ")),
     note(

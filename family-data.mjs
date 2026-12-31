@@ -39,9 +39,32 @@ function group(g) {
     })),
   };
 }
+// An archive is a reusable list, independent of receipts and personal history.
+// Use the same row allowlist as sharing. Keep quantities even if packs change.
+export function archiveCopy(entry) {
+  const { id, title, archivedAt, items, groups, lines } = entry;
+  const rows = portable({ title, items, groups: [] }).items;
+  return structuredClone({
+    id,
+    title,
+    archivedAt,
+    items: rows.map((r, i) => ({ ...r, ...fields(items[i], "choices") })),
+    groups: groups.map((g) => {
+      const copy = group(g);
+      delete copy.thumbnail;
+      return copy;
+    }),
+    lines: lines.map(({ name, count }) => ({ name, count })),
+  });
+}
 function list(l) {
   check(uid(l.uid));
-  return { ...portable(l), uid: l.uid, groups: l.groups.map(group) };
+  return {
+    ...portable(l),
+    uid: l.uid,
+    ...(uid(l.batchId) ? { batchId: l.batchId } : {}),
+    groups: l.groups.map(group),
+  };
 }
 const dictionary = (o) =>
   Object.fromEntries(
@@ -52,6 +75,7 @@ const dictionary = (o) =>
 export function projectFamily(s, scope) {
   const out = {
     lists: s.lists.map(list),
+    archives: (s.archives || []).map(archiveCopy),
     pickup: s.pickup || null,
     store: s.store || "",
   };
@@ -81,7 +105,7 @@ export function projectFamily(s, scope) {
 }
 export function normalize(doc) {
   check(
-    doc?.v === 1 &&
+    [1, 2].includes(doc?.v) &&
       typeof doc.name === "string" &&
       doc.name.trim() &&
       doc.name.length <= 60,
@@ -90,7 +114,7 @@ export function normalize(doc) {
     Object.keys(defaults).map((k) => [k, doc.scope?.[k] === true]),
   );
   return {
-    v: 1,
+    v: doc.v,
     name: doc.name,
     scope,
     data: projectFamily(doc.data, scope),
@@ -148,11 +172,13 @@ export function combine(base, local, remote, scope) {
     return {
       ...next.list,
       uid: c.uid,
+      batchId: take(a?.batchId, b.batchId, c.batchId),
       groups: rows(a?.groups, b.groups, c.groups, (g) => g.name),
     };
   }
   const out = {
     lists: rows(base.lists, local.lists, remote.lists, (l) => l.uid, mergeList),
+    archives: rows(base.archives, local.archives, remote.archives, (e) => e.id),
   };
   if (!out.lists.length) {
     out.lists = remote.lists;
@@ -206,10 +232,12 @@ export function combine(base, local, remote, scope) {
 }
 export function applyFamily(s, data) {
   const active = s.lists[s.current].uid;
-  const photos = new Map(s.lists.map((l) => [l.uid, l.photo]));
+  const photos = new Map(s.lists.map((l) => [l.uid, l]));
   const next = { ...s, ...structuredClone(data) };
-  for (const l of next.lists)
-    if (photos.get(l.uid)) l.photo = photos.get(l.uid);
+  for (const l of next.lists) {
+    const old = photos.get(l.uid);
+    if (old?.photo && old.batchId === l.batchId) l.photo = old.photo;
+  }
   next.current = Math.max(
     0,
     next.lists.findIndex((l) => l.uid === active),
