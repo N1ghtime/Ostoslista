@@ -144,6 +144,7 @@ export async function setup(db, newUser, render, settings, exportData, scan) {
       "details",
       "",
       el("summary", "", "Päivityshistoria"),
+      note("30 · Tuoteosastot, yksinkertainen näkymä ja valkoinen ulkoasu"),
       note("29 · Ostoslistojen arkistointi ja kopiointi"),
       note("28 · Perheen yhteiset listat ja laitteiden synkronointi"),
       note("23–27 · Ohjeet, osastot, kuvan rajaus ja viikkosuunnitelma"),
@@ -156,7 +157,7 @@ export async function setup(db, newUser, render, settings, exportData, scan) {
     );
     return div(
       "panel stack tight",
-      title("Ostoslista 29.0"),
+      title("Ostoslista 30.0"),
       el("p", "muted network", connectionLabel()),
       cache,
       storage,

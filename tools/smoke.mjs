@@ -197,11 +197,44 @@ try {
     await press("Sulje", modal());
     await press("Lisää tuotteita");
     const search = modal().getByRole("searchbox");
+    const typing = () => search.evaluate((e) => document.activeElement === e);
+    assert.equal(await typing(), false);
+    await modal().getByText("Osastot ja suodattimet").click();
+    await modal()
+      .getByLabel("Tuoteosasto")
+      .selectOption("Hedelmät ja vihannekset");
+    const hits = modal().locator(".results .tile");
+    assert.ok((await hits.count()) > 1);
+    const star = modal()
+      .locator(".results .row")
+      .filter({ hasText: "Chiquita" })
+      .getByRole("button", { name: /Suosikki/ });
+    await star.click();
+    await modal()
+      .locator(".results .row")
+      .filter({ hasText: "Chiquita" })
+      .locator('button[aria-pressed="true"]')
+      .waitFor();
+    await star.click();
+    await modal()
+      .locator(".results .row")
+      .filter({ hasText: "Chiquita" })
+      .locator('button[aria-pressed="false"]')
+      .waitFor();
+    assert.equal(await hits.filter({ hasText: "Kevytmaito" }).count(), 0);
+    await search.fill("maito");
+    assert.equal(await hits.count(), 0);
+    await modal().locator(".tags button").first().click();
+    await hits.filter({ hasText: "Kevytmaito" }).first().waitFor();
     await search.fill("maito");
     assert.equal(await search.getAttribute("type"), "text");
     await press("Tyhjennä haku", modal());
     assert.equal(await search.inputValue(), "");
+    await search.tap();
     await page.setViewportSize({ width: 390, height: 390 });
+    await page.locator("dialog.picker.short-view").waitFor();
+    assert.ok((await search.boundingBox()).y < 24);
+    assert.ok((await modal().locator(".results").boundingBox()).height > 200);
     const results = modal().locator(".results");
     await results.hover();
     await page.mouse.wheel(0, 320);
@@ -223,14 +256,31 @@ try {
     await search.fill("maito");
     assert.equal(await results.evaluate((e) => e.scrollTop), 0);
     await modal().getByText("Kevytmaito", { exact: true }).first().click();
+    assert.equal(await typing(), false);
+    const counter = results.locator(".step");
+    assert.ok(
+      await counter
+        .locator("input")
+        .evaluate((e) => e.readOnly && e.inputMode === "none"),
+    );
+    await press("+", counter);
+    assert.equal(await counter.locator("input").inputValue(), "2");
+    await press("−", counter);
+    await press("Peru", modal());
+    assert.equal(await typing(), false);
+    await modal().getByText("Kevytmaito", { exact: true }).first().tap();
     await press("Lisää", modal());
     await results.locator(".in-list").first().waitFor();
-    assert.ok(await search.evaluate((e) => document.activeElement === e));
+    assert.equal(await typing(), false);
     await results.locator(".in-list .tile").first().click();
     await press("Päivitä", modal());
     await press("Valmis", modal());
     await page.setViewportSize({ width: 390, height: 844 });
     await press("Tarkista ostokset");
+    await modal()
+      .locator(".checkout-department")
+      .filter({ hasText: "Maito, munat ja rasvat" })
+      .waitFor();
     const milkRow = modal()
       .locator(".between")
       .filter({ hasText: "Kevytmaito" });
@@ -270,7 +320,7 @@ try {
     await page.context().setOffline(false);
     await press("Asetukset");
     await setting("Tietoja sovelluksesta");
-    await page.getByText("Ostoslista 29.0", { exact: true }).waitFor();
+    await page.getByText("Ostoslista 30.0", { exact: true }).waitFor();
     await page.getByText(/Offline-käyttö: valmis/).waitFor();
     await setting("Suosikit ja tuotevalinnat");
     const dictionary = page.waitForEvent("filechooser");
@@ -573,6 +623,77 @@ try {
     await press("Käytä pohjana", modal());
     await page.locator("main .row").first().waitFor();
     assert.equal(await page.locator("main .row").count(), rowCount);
+    await press("Asetukset");
+    await setting("Ulkoasu");
+    await page.getByLabel("Käyttöliittymä").selectOption("simple");
+    await page.waitForSelector('html[data-layout="simple"]');
+    await page.getByLabel("Ulkoasu").selectOption("white");
+    await page.waitForSelector('html[data-theme="white"]');
+    await page.reload();
+    await page.waitForSelector(
+      'html[data-theme="white"][data-layout="simple"]',
+    );
+    assert.deepEqual(
+      await page
+        .locator("html")
+        .evaluate((e) => [
+          getComputedStyle(e).color,
+          getComputedStyle(e).backgroundColor,
+        ]),
+      ["rgb(0, 0, 0)", "rgb(255, 255, 255)"],
+    );
+    assert.equal(await page.locator("main .row").count(), rowCount);
+    assert.equal(
+      await page.getByText("Omat ryhmät", { exact: true }).count(),
+      0,
+    );
+    await page.setViewportSize({ width: 360, height: 740 });
+    await shot("simple");
+    // Simulate an overlay keyboard without resizing the layout viewport.
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, "virtualKeyboard", {
+        configurable: true,
+        value: Object.assign(new EventTarget(), {
+          boundingRect: new DOMRect(),
+        }),
+      });
+    });
+    await page.locator("main .search input").tap();
+    assert.ok(await typing());
+    await page.evaluate(() => {
+      const k = navigator.virtualKeyboard;
+      k.boundingRect = new DOMRect(0, 365, 360, 375);
+      k.dispatchEvent(new Event("geometrychange"));
+    });
+    await search.fill("maito");
+    const visibleResults = await modal().locator(".results").boundingBox();
+    assert.ok(
+      visibleResults.height > 180 &&
+        visibleResults.y + visibleResults.height <= 365,
+    );
+    assert.ok((await search.boundingBox()).y < 24);
+    await shot("overlay");
+    await page.evaluate(() => {
+      const k = navigator.virtualKeyboard;
+      k.boundingRect = new DOMRect();
+      k.dispatchEvent(new Event("geometrychange"));
+      delete navigator.virtualKeyboard;
+    });
+    await press("Valmis", modal());
+    assert.ok(
+      await page.evaluate(() => document.activeElement.tagName !== "INPUT"),
+    );
+    await press("Viikko");
+    await page.getByText("Hinnat ja ravintotiedot", { exact: true }).click();
+    await page.getByRole("button", { name: "Päivätavoitteet" }).waitFor();
+    await press("Asetukset");
+    await setting("Ulkoasu");
+    await page.getByLabel("Käyttöliittymä").selectOption("advanced");
+    await page.waitForSelector(
+      'html[data-layout="advanced"][data-theme="white"]',
+    );
+    await press("Ostoslista");
+    await page.getByText("Omat ryhmät", { exact: true }).waitFor();
     assert.deepEqual(errors, []);
     console.log("Browser smoke OK");
   } catch (e) {

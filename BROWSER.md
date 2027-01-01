@@ -2,6 +2,14 @@
 
 Open [Ostoslista](https://n1ghtime.github.io/Ostoslista/) in a permitted current Chrome or Edge profile. No install or sign-in is required. The public app uses separate Cloudflare Workers for recipe links and optional shared lists. The local PC edition uses its own reader. These are separate browser origins and have separate local data. Back up before changing devices, origins or profiles.
 
+## Version 30.0 — departments and display choices
+
+Use **+ → Osastot ja suodattimet** to browse a department without opening the keyboard. Tap the search field to type, then tap a product to adjust its quantity with − and +. On a touch device, selecting, adding and cancelling leave the keyboard closed. The picker sizes itself to the visible area above the keyboard.
+
+Shopping lists, in-store mode and checkout use the same Finnish department names. Local rules use the catalogue category first and the product name as a fallback. Ambiguous names can land in a different department from the store. Existing custom aisle positions carry over to the new groups.
+
+Under **Asetukset → Ulkoasu**, choose **Monipuolinen** (default) or **Yksinkertainen** for fewer shortcuts and details. In the simpler view the list menu still offers cost and pantry tools and the Ateriat tab has the recipe tools. Choose **Valkoinen · musta teksti** for black on white independently of the layout. These preferences are local to the browser and included in settings backups.
+
 ## Version 29.0 — archive a completed shopping list
 
 - After confirming the order in S-kaupat, return to **Tarkista ostokset → Arkistoi lista**. You can also use **Listan toiminnot (…) → Arkistoi lista** for an earlier order. Give it a name and confirm **Arkistoi ja tyhjennä**. Opening the shop alone leaves the list untouched. This saves the list as it appears in Ostoslista. Changes made only at the retailer and receipt amounts stay outside the snapshot.

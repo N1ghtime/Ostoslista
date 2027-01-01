@@ -22,7 +22,7 @@ const topics = [
   [
     "Ostoslista",
     "list",
-    "Hae tuote ja napauta sitä. Valitse määrä ja paina Lisää tai pyyhkäise oikealle. Palaa listalle painamalla Valmis. Muuta valintaa napauttamalla tuotteen nimeä.",
+    "Napauta hakukenttää kirjoittaaksesi tai selaa tuotteita pluspainikkeesta. Rajaa hakua kohdasta Osastot ja suodattimet. Napauta tuotetta. Valitse määrä ja paina Lisää tai pyyhkäise oikealle. Palaa listalle painamalla Valmis. Muuta valintaa napauttamalla tuotteen nimeä.",
     "−   2   +   →   Lisää",
     "Miten poistan tuotteen?",
     "Pyyhkäise vasemmalle tai paina rivin rastia. Kumoa palauttaa viimeksi poistetun rivin.",
@@ -99,8 +99,8 @@ const topics = [
   [
     "Mitä uutta?",
     "star",
-    "Versiossa 29.0 voit arkistoida ostoslistan tilauksen jälkeen ja käyttää sitä seuraavan listan pohjana.",
-    "?   →   Ohjeet millä tahansa välilehdellä",
+    "Versio 30.0 ryhmittelee tuotteet osastoihin. Selaa osastoja pluspainikkeesta ja muuta määriä painikkeilla − ja + ilman puhelimen näppäimistöä. Valitse yksinkertainen näkymä tai valkoinen väritys asetuksista.",
+    "Asetukset   →   Ulkoasu   →   Käyttöliittymä",
     "Miten saan päivityksen?",
     "Avaa sovellus verkossa ja valitse Päivitä sovellus, kun uusi versio on valmis. Tallenna ensin keskeneräiset muutokset.",
   ],

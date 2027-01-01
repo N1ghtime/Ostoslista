@@ -1353,3 +1353,150 @@ canvas {
     display: none;
   }
 }
+
+/* Keep the picker inside the area above the on-screen keyboard. */
+dialog.short-view[open] {
+  margin: 0 auto;
+  inset: var(--offset, 0px) 0 auto;
+  max-height: var(--visible, 100dvh);
+  border-radius: 0;
+  scroll-padding-block: 54px;
+}
+.short-view > .between,
+.short-view > footer {
+  padding: 3px 12px;
+}
+.picker.short-view[open] {
+  grid-template-rows: minmax(0, 1fr) auto;
+  height: var(--visible, 100dvh);
+}
+.picker.short-view > .between {
+  display: none;
+}
+.picker.short-view > .stack {
+  padding: 3px 8px 0;
+  gap: 2px;
+}
+.picker.short-view .picker-tools {
+  max-height: clamp(54px, calc(var(--visible, 100dvh) - 164px), 44dvh);
+  gap: 4px;
+  overscroll-behavior: contain;
+}
+.picker.short-view .picker-tools:not(:has(details[open])) .search {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+  z-index: 1;
+}
+.picker.short-view .picker-tools summary {
+  padding-block: 3px;
+  font-size: 14px;
+}
+.picker.short-view .results > .result-hint {
+  display: none;
+}
+.picker.short-view > .notice {
+  bottom: 54px;
+}
+.checkout-department {
+  margin-top: 6px;
+  font-size: 0.82rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  background: var(--wash);
+  color: var(--ink);
+  padding: 10px 12px;
+  border-radius: 10px;
+}
+.stock-counts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 10px;
+}
+.step input[readonly] {
+  border-color: transparent;
+  background: transparent;
+  color: inherit;
+  padding-inline: 0;
+}
+@media (max-width: 740px) {
+  [data-layout="simple"]
+    .shop
+    .shop-summary:has(.primary)
+    > :is(h2, .between, .primary, p:not(.warn)) {
+    display: none;
+  }
+  [data-layout="simple"] .shop .shop-summary:not(:has(.tint, .warn)) {
+    display: none;
+  }
+  [data-layout="simple"] .shop .shop-summary {
+    padding: 0;
+    background: none;
+    border: 0;
+  }
+  [data-layout="simple"] .shop .row .pic {
+    display: none;
+  }
+}
+:root[data-theme="white"] {
+  color-scheme: light;
+  background: #fff;
+  color: #000;
+  --line: #b8b8b8;
+  --green: #000;
+  --muted: #000;
+  --surface: #fff;
+  --ink: #000;
+  --wash: #f3f3f3;
+}
+[data-theme="white"]
+  :is(
+    header,
+    nav,
+    .panel,
+    .box,
+    .search,
+    .checkout,
+    dialog,
+    .metrics,
+    .pic,
+    button:where(:not(.danger)),
+    input,
+    select,
+    textarea,
+    a.button
+  ) {
+  background: #fff;
+  color: #000;
+}
+[data-theme="white"]
+  :is(
+    .soft,
+    .badge,
+    .tint,
+    #camera,
+    button:hover,
+    a.button:hover,
+    .results .in-list
+  ) {
+  background: var(--wash);
+  color: #000;
+  border-color: var(--line);
+}
+[data-theme="white"] :is(button.primary, a.button.primary, nav button.active) {
+  background: #000;
+  color: #fff;
+  border-color: #000;
+}
+[data-theme="white"] .search {
+  border-color: var(--line);
+}
+[data-theme="white"] .search:focus-within {
+  box-shadow: 0 0 0 2px #000;
+}
+[data-theme="white"] :is(button.tile, .plain, .search input) {
+  background: transparent;
+}
+[data-theme="white"] :is(input, progress) {
+  accent-color: #000;
+}

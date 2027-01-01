@@ -1304,8 +1304,51 @@ test("Contextual instructions cover scans, shopping, recipes and the planner", (
   assert.equal(helpTopic("Tuo resepti linkistä", 3), 5);
   assert.equal(helpTopic("", 2), 6);
 });
+test("Departments use category paths, Finnish leaf labels and name fallbacks", () => {
+  for (const [category, group] of [
+    ["Lapset > Puurot", "Lapset"],
+    ["Pakasteet / Marjat", "Pakasteet"],
+    ["Maustetut rahkat", "Maito, munat ja rasvat"],
+    ["Kahvit", "Kahvit, teet ja mehut"],
+    ["Tuorepastat", "Valmisruoka"],
+    ["Makaronit", "Pastat, riisit ja nuudelit"],
+    ["Leivinpaperit", "Keittiö ja kattaus"],
+    ["WC-paperi", "Kodinhoito ja taloustarvikkeet"],
+    ["Porkkana", "Hedelmät ja vihannekset"],
+    ["Mozzarella", "Juustot, tofut ja kasvipohjaiset"],
+    ["Tortillat", "Texmex ja maailman makuja"],
+    ["Shampoo", "Kosmetiikka ja hygienia"],
+  ]) {
+    assert.equal(aisle({ category, name: "Tuote" }), group, category);
+  }
+  assert.equal(aisle(null), "Tarkistettavat");
+  assert.equal(
+    aisle({ category: "Testi", name: "Banaani" }),
+    "Hedelmät ja vihannekset",
+  );
+  assert.equal(aisle({ name: "Tuntematon" }), "Muut");
+  const fish = "Kala ja merenelävät",
+    meat = "Liha ja kasviproteiinit",
+    fruit = "Hedelmät ja vihannekset";
+  assert.deepEqual(sectionOrder([fish, fruit, meat], ["Liha ja kala", fish]), [
+    meat,
+    fish,
+    fruit,
+  ]);
+  assert.deepEqual(sectionOrder([fish, fruit, meat]), [fruit, fish, meat]);
+});
+test("Appearance is validated and survives settings backup and merge", async () => {
+  const state = { ...initial(), uiMode: "simple", theme: "white" };
+  const data = await readBackup(await backup(state));
+  assert.deepEqual(data, state);
+  const local = { ...initial(), uiMode: "advanced", theme: "dark" };
+  assert.equal(merge(local, data, "incoming").uiMode, "simple");
+  assert.equal(merge(local, data, "local").uiMode, "advanced");
+  assert.throws(() => backup({ ...state, uiMode: "broken" }));
+  assert.throws(() => backup({ ...state, theme: "broken" }));
+});
 test("Aisles and recent queries preserve preferences, deduplicate and limit history", () => {
-  assert.equal(aisle(milk), "Maito, munat ja juusto");
+  assert.equal(aisle(milk), "Maito, munat ja rasvat");
   assert.equal(aisle({ name: "Tomaatti", category: "Pakaste" }), "Pakasteet");
   assert.deepEqual(
     sectionOrder(["Muut", "Tarkistettavat", "Liha"], ["Liha", "X"]),

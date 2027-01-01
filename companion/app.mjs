@@ -223,7 +223,20 @@ let db,
 const current = () => s.lists[s.current],
   clone = structuredClone;
 const when = () => new Date().toISOString().replaceAll(":", "-");
+let catalogueSections;
+function byDepartment() {
+  if (!catalogueSections) {
+    catalogueSections = new Map();
+    for (const entry of index) {
+      const key = aisle(entry.p);
+      if (!catalogueSections.has(key)) catalogueSections.set(key, []);
+      catalogueSections.get(key).push(entry);
+    }
+  }
+  return catalogueSections;
+}
 function reindex() {
+  catalogueSections = null;
   index = indexProducts(c.products);
   stats = activity(s, index);
   index = index.filter(
@@ -321,7 +334,7 @@ async function start() {
   try {
     db = await database();
     const saved = await db.get("state");
-    s = saved || { ...initial(), seenRelease: "29" };
+    s = saved || { ...initial(), seenRelease: "30" };
     onboarding = await setup(
       db,
       !saved,
@@ -465,6 +478,7 @@ async function start() {
 }
 const theme = matchMedia("(prefers-color-scheme: dark)");
 function setTheme() {
+  document.documentElement.dataset.layout = s.uiMode || "advanced";
   document.documentElement.dataset.size = s.textSize || "normal";
   document.documentElement.dataset.theme =
     !s.theme || s.theme === "auto"
@@ -506,20 +520,20 @@ function render() {
   main.replaceChildren([shopping, groups, weekView, settings][tab]());
   if (
     tab === 0 &&
-    s.seenRelease !== "29" &&
+    s.seenRelease !== "30" &&
     !onboarding.banner() &&
     s.lists.some((l) => l.items.length || l.groups.length)
   )
     main.prepend(
       split(
         btn(
-          "Mitä uutta versiossa 29?",
+          "Mitä uutta versiossa 30?",
           () => showHelp("", true),
           "plain",
           "help",
         ),
         tool("close", "Piilota päivitysuutiset", () => {
-          s.seenRelease = "29";
+          s.seenRelease = "30";
           return changed();
         }),
       ),
@@ -625,6 +639,7 @@ function learnChoice(term, p, remember = false) {
 }
 function picker({
   term = "",
+  typing = false,
   row,
   onPick,
   multi = false,
@@ -637,37 +652,36 @@ function picker({
     row ? "Vaihda tuote" : "Lisää tuotteita",
   );
   d.classList.add("picker");
-  const viewport = window.visualViewport;
-  if (viewport) {
-    // Some mobile keyboards shrink only the visual viewport.
-    const fit = () => {
-      d.style.setProperty("--visible", viewport.height + "px");
-      d.style.setProperty("--offset", viewport.offsetTop + "px");
-    };
-    fit();
-    viewport.addEventListener("resize", fit);
-    viewport.addEventListener("scroll", fit);
-    d.addEventListener(
-      "close",
-      () => {
-        viewport.removeEventListener("resize", fit);
-        viewport.removeEventListener("scroll", fit);
-      },
-      { once: true },
-    );
-  }
   const q = productSearch(term),
     results = div("results"),
     filter = { claims: [] };
   let initial = !!row,
     remember = false,
     limit = 40;
+  const sections = byDepartment();
+  const department = select(
+    Object.fromEntries([
+      ["", "Kaikki osastot"],
+      ...sectionOrder([...sections.keys()]).map((k) => [
+        k,
+        k + " (" + sections.get(k).length + ")",
+      ]),
+    ]),
+    "",
+    (value) => {
+      filter.department = value;
+      filters.open = false;
+      q.oninput();
+    },
+  );
+  department.setAttribute("aria-label", "Tuoteosasto");
   const filters = el(
     "details",
     "",
-    el("summary", "", "Suodattimet"),
+    el("summary", "", "Osastot ja suodattimet"),
     div(
       "stack tight",
+      department,
       select(
         {
           "": "Kaikki alkuperät",
@@ -716,7 +730,6 @@ function picker({
       tool("close", "Tyhjennä haku", () => {
         q.value = "";
         q.oninput();
-        q.focus();
       }),
     ),
     filters,
@@ -760,7 +773,10 @@ function picker({
       s.preferences[prefKey(q.value)] ||
       s.preferences[lower(q.value)] ||
       s.preferences["fi:" + tokens(q.value).join(" ")];
-    let list = rank(index, q.value, {
+    const source = filter.department
+      ? byDepartment().get(filter.department) || []
+      : index;
+    let list = rank(source, q.value, {
       filter,
       store: s.store,
       pref,
@@ -771,6 +787,7 @@ function picker({
     const unresolved =
       !linking &&
       q.value.trim() &&
+      !filter.department &&
       !filter.origin &&
       !filter.sale &&
       !filter.organic &&
@@ -779,8 +796,8 @@ function picker({
         ? historyMatches(stats, q.value, true)
         : [];
     const none = !list.length;
-    if (none)
-      list = rank(index, "", { filter, store: s.store, limit: limit + 1 });
+    if (none && !filter.department)
+      list = rank(source, "", { filter, store: s.store, limit: limit + 1 });
     results.replaceChildren(
       note(
         none
@@ -790,6 +807,7 @@ function picker({
             : "Tuoteluettelo",
       ),
     );
+    if (!none) results.firstChild.classList.add("result-hint");
     if (!q.value && !tags.children.length) {
       if (s.queries?.length)
         results.prepend(
@@ -801,7 +819,6 @@ function picker({
                 () => {
                   q.value = t;
                   q.oninput();
-                  q.focus();
                 },
                 "chip",
                 "search",
@@ -884,10 +901,10 @@ function picker({
           flash(
             (existing ? "Päivitetty · " : "Lisätty · ") + p.name + " × " + n,
           );
-          q.focus({ preventScroll: true });
         }
       };
       const chooseRow = () => {
+        q.blur();
         if (!multi) return pick(1);
         let n = existing?.count || 1,
           start;
@@ -896,7 +913,6 @@ function picker({
             "Peru",
             () => {
               refresh();
-              q.focus({ preventScroll: true });
             },
             "danger",
           ),
@@ -912,10 +928,6 @@ function picker({
             ),
           );
         controls.scrollIntoView({ block: "nearest" });
-        box.onmousedown = (e) => {
-          if (document.activeElement === q && e.target.closest("button"))
-            e.preventDefault();
-        };
         box.ontouchstart = (e) => (start = e.touches[0]);
         box.ontouchcancel = () => (start = null);
         box.ontouchend = run((e) => {
@@ -960,10 +972,6 @@ function picker({
         String(s.favorites?.includes(p.sokId) || false),
       );
       if (already) box.classList.add("in-list");
-      if (multi)
-        b.onmousedown = (e) => {
-          if (document.activeElement === q) e.preventDefault();
-        };
       box.append(div("line result-line", b, star));
       results.append(box);
     }
@@ -983,7 +991,13 @@ function picker({
     refresh();
   };
   refresh();
-  if (!row) q.focus();
+  q.onkeydown = (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      q.blur();
+    }
+  };
+  if (typing) q.focus({ preventScroll: true });
 }
 function add(r) {
   const l = current(),
@@ -996,22 +1010,26 @@ function add(r) {
 }
 function search() {
   const q = productSearch("");
-  q.onclick = () =>
+  const open = (typing) => {
+    q.blur();
     picker({
+      typing,
       term: q.value,
       multi: true,
       listEdit: true,
       onPick: (p, n) => add(productRow(p, n)),
     });
+  };
+  q.onclick = () => open(true);
   q.oninput = () => {
-    q.onclick();
+    open(true);
     q.value = "";
   };
   return div(
     "search",
     icon("search"),
     q,
-    tool("plus", "Lisää tuotteita", q.onclick),
+    tool("plus", "Lisää tuotteita", () => open(false)),
   );
 }
 function removeEntry(array, index, label) {
@@ -1091,6 +1109,7 @@ function priceWarning(cart) {
 const lastAmounts = new WeakMap();
 const folds = new WeakMap();
 function shopping() {
+  const simple = s.uiMode === "simple";
   const l = current(),
     room = rooms.find((r) => r.linked === l),
     cart = totals(l, map);
@@ -1266,6 +1285,17 @@ function shopping() {
         "",
         "list",
       ),
+      simple &&
+        btn("Hinnat ja kulut", () => {
+          close();
+          costs({ s, map, stats, list: l, changed, picture, picker });
+        }),
+      simple &&
+        pools(l, map).length > 0 &&
+        btn("Optimoi pakkaukset", () => {
+          close();
+          packOptions();
+        }),
       btn("Avaa kotivarasto", () => {
         close();
         pantry();
@@ -1289,9 +1319,9 @@ function shopping() {
         "share",
       ),
     search(),
-    onboarding.banner(),
-    quickPicks(),
-    daily().ideas(),
+    !simple && onboarding.banner(),
+    !simple && quickPicks(),
+    !simple && daily().ideas(),
     undoRemoval?.list === l &&
       div(
         "between undo-bar",
@@ -1316,18 +1346,20 @@ function shopping() {
   );
   const right = stack(
     div(
-      "panel stack soft",
+      "panel stack soft shop-summary",
       title("Ostokset"),
-      btn("Hinnat ja kulut", () =>
-        costs({ s, map, stats, list: l, changed, picture, picker }),
-      ),
+      !simple &&
+        btn("Hinnat ja kulut", () =>
+          costs({ s, map, stats, list: l, changed, picture, picker }),
+        ),
       priceWarning(cart),
-      s.pickup && bold("Nouto · " + s.pickup),
-      s.store && note("Hinnat · " + s.store),
+      !simple && s.pickup && bold("Nouto · " + s.pickup),
+      !simple && s.store && note("Hinnat · " + s.store),
       cart.lines.length > 0 &&
         btn("Kauppatila", () => daily().shoppingMode(), "tint", "list"),
-      btn("Kotivarasto", pantry),
-      split(note("Tuotteita"), bold(cart.lines.length + " erilaista")),
+      !simple && btn("Kotivarasto", pantry),
+      !simple &&
+        split(note("Tuotteita"), bold(cart.lines.length + " erilaista")),
       split(note("Pakkauksia"), bold(total + " kpl")),
       prices.length > 0 &&
         prices.every(Number.isFinite) &&
@@ -1335,37 +1367,40 @@ function shopping() {
       cart.pending.length > 0 &&
         warning(cart.pending.length + " riviä odottaa valintaa"),
       btn("Tarkista ostokset", preview, "primary", "cart"),
-      pools(l, map).length > 0 && btn("Optimoi pakkaukset", packOptions),
+      !simple &&
+        pools(l, map).length > 0 &&
+        btn("Optimoi pakkaukset", packOptions),
     ),
-    panel(
-      title("Omat ryhmät"),
-      ...[...s.templates]
-        .sort(
-          (a, b) =>
-            ((s.recent || []).indexOf(a.name) + 1 || 99) -
-            ((s.recent || []).indexOf(b.name) + 1 || 99),
-        )
-        .slice(0, 4)
-        .map((g, i) =>
-          tile(
-            mealPicture(g),
-            g.name,
-            g.parts.length + " ainesta",
-            () => addCopy(g),
-            icon("plus"),
+    !simple &&
+      panel(
+        title("Omat ryhmät"),
+        ...[...s.templates]
+          .sort(
+            (a, b) =>
+              ((s.recent || []).indexOf(a.name) + 1 || 99) -
+              ((s.recent || []).indexOf(b.name) + 1 || 99),
+          )
+          .slice(0, 4)
+          .map((g, i) =>
+            tile(
+              mealPicture(g),
+              g.name,
+              g.parts.length + " ainesta",
+              () => addCopy(g),
+              icon("plus"),
+            ),
           ),
+        btn("Tuo resepti linkistä", importRecipe, "", "link"),
+        btn(
+          "Kaikki ryhmät",
+          () => {
+            tab = 1;
+            render();
+          },
+          "plain",
+          "groups",
         ),
-      btn("Tuo resepti linkistä", importRecipe, "", "link"),
-      btn(
-        "Kaikki ryhmät",
-        () => {
-          tab = 1;
-          render();
-        },
-        "plain",
-        "groups",
       ),
-    ),
   );
   const ready = !!(cart.lines.length || cart.pending.length);
   const dock =
@@ -1499,30 +1534,45 @@ async function preview() {
         ),
       );
     }
-    for (const v of cart.lines) {
-      const product = map.get(v.id),
-        offer = price(product, s.store);
+    const sections = new Map();
+    for (const line of cart.lines) {
+      const key = aisle(map.get(line.id));
+      if (!sections.has(key)) sections.set(key, []);
+      sections.get(key).push(line);
+    }
+    for (const key of sectionOrder(
+      [...sections.keys()],
+      s.aisleOrders?.["shop:" + (s.pickup || s.store || "Oma kauppa")] ||
+        s.aisles,
+    )) {
       body.append(
-        split(
-          div(
-            "grow",
-            bold(v.name),
-            note(v.count + " kpl"),
-            offer && note(quote(product, s.store)),
-            el(
-              "small",
-              "",
-              product?.pack || "",
-              offer ? " · " + fmt((v.count * offer.cents) / 100) + " €" : "",
+        el("h3", "checkout-department", key + " · " + sections.get(key).length),
+      );
+      for (const v of sections.get(key)) {
+        const product = map.get(v.id),
+          offer = price(product, s.store);
+        body.append(
+          split(
+            div(
+              "grow",
+              bold(v.name),
+              note(v.count + " kpl"),
+              offer && note(quote(product, s.store)),
+              el(
+                "small",
+                "",
+                product?.pack || "",
+                offer ? " · " + fmt((v.count * offer.cents) / 100) + " €" : "",
+              ),
+            ),
+            btn(
+              "Muokkaa",
+              () => editLine(reviewSources(list, map, v.id), v.count),
+              "tint",
             ),
           ),
-          btn(
-            "Muokkaa",
-            () => editLine(reviewSources(list, map, v.id), v.count),
-            "tint",
-          ),
-        ),
-      );
+        );
+      }
     }
     if (!cart.lines.length && !cart.pending.length)
       body.append(note("Ei ostettavia tuotteita."));
@@ -1771,7 +1821,7 @@ function groups() {
             ),
             star,
           ),
-          cost,
+          s.uiMode !== "simple" && cost,
           el(
             "details",
             "meal-extra",
@@ -1825,7 +1875,7 @@ function groups() {
               ),
             ),
           ),
-          !g.draft && mark,
+          s.uiMode !== "simple" && !g.draft && mark,
           split(
             step(
               batches,
@@ -1850,17 +1900,16 @@ function groups() {
     }
   }
   q.oninput = show;
-  if (s.templates.length)
-    area.append(
-      btn(
-        "Mitä tänään syötäisiin?",
-        () => {
-          filter.value = "ideas";
-          show();
-        },
-        "tint",
-      ),
-      q,
+  if (s.templates.length) {
+    const ideas = btn(
+      "Mitä tänään syötäisiin?",
+      () => {
+        filter.value = "ideas";
+        show();
+      },
+      "tint",
+    );
+    const controls = [
       line(
         field("Näytä", filter),
         groups.length > 0 && field("Luokka", category),
@@ -1880,9 +1929,20 @@ function groups() {
           "tint",
         ),
       ),
-      caption,
-      cards,
-    );
+    ];
+    if (s.uiMode === "simple")
+      area.append(
+        q,
+        el(
+          "details",
+          "",
+          el("summary", "", "Suodata ja järjestä"),
+          stack(ideas, ...controls),
+        ),
+      );
+    else area.append(ideas, q, ...controls);
+    area.append(caption, cards);
+  }
   show();
   return area;
 }
@@ -2778,6 +2838,20 @@ function settings() {
   const appearance = panel(
     title("Näyttö"),
     field(
+      "Käyttöliittymä",
+      select(
+        { advanced: "Monipuolinen", simple: "Yksinkertainen" },
+        s.uiMode || "advanced",
+        (v) => {
+          s.uiMode = v;
+          return changed();
+        },
+      ),
+    ),
+    note(
+      "Yksinkertainen näkymä piilottaa pikavalinnat ja osan lisätiedoista. Näkymä ja värit valitaan laitekohtaisesti.",
+    ),
+    field(
       "Tekstin koko",
       select(
         { normal: "Tavallinen", large: "Suuri", xl: "Erittäin suuri" },
@@ -2791,7 +2865,12 @@ function settings() {
     field(
       "Ulkoasu",
       select(
-        { auto: "Järjestelmän mukaan", light: "Vaalea", dark: "Tumma" },
+        {
+          auto: "Järjestelmän mukaan",
+          light: "Vaalea",
+          white: "Valkoinen · musta teksti",
+          dark: "Tumma",
+        },
         s.theme || "auto",
         (v) => {
           s.theme = v;
@@ -2917,7 +2996,7 @@ function settings() {
   const last = onboarding.exportedAt();
   const top = div(
     "setup-card stack tight",
-    split(title("Asetukset"), bold("29.0")),
+    split(title("Asetukset"), bold("30.0")),
     bold(s.pickup || "Valitse noutomyymälä"),
     note(
       index.length +
@@ -3806,7 +3885,8 @@ function weekView() {
           }),
         ),
       );
-    if (week[day]?.length) box.append(nutritionView(s, week[day], map));
+    if (s.uiMode !== "simple" && week[day]?.length)
+      box.append(nutritionView(s, week[day], map));
     daysView.append(box);
   }
   const create = btn(
@@ -3847,6 +3927,30 @@ function weekView() {
     "cart",
   );
   create.disabled = !list.groups.length;
+  const nutritionDetails = [
+    metricsView(metrics, false),
+    btn("Päivätavoitteet", () => targets(s, changed)),
+    list.groups.length > 0 && nutritionView(s, list.groups, map, false),
+    metrics.complete &&
+      metrics.servings > 0 &&
+      note(
+        "Pakkausten hinta / annos " + money(metrics.cents / metrics.servings),
+      ),
+    note(
+      "Hinta-arvio yhdistää pakkaukset. Tarkista kotona olevien tuotteiden riittävyys.",
+    ),
+  ];
+  const weeklyDetails =
+    s.uiMode === "simple"
+      ? [
+          el(
+            "details",
+            "",
+            el("summary", "", "Hinnat ja ravintotiedot"),
+            stack(...nutritionDetails),
+          ),
+        ]
+      : nutritionDetails;
   root.append(
     div(
       "layout",
@@ -3857,18 +3961,7 @@ function weekView() {
           title(
             list.groups.length + " ateriaa · " + metrics.servings + " annosta",
           ),
-          metricsView(metrics, false),
-          btn("Päivätavoitteet", () => targets(s, changed)),
-          list.groups.length > 0 && nutritionView(s, list.groups, map, false),
-          metrics.complete &&
-            metrics.servings > 0 &&
-            note(
-              "Pakkausten hinta / annos " +
-                money(metrics.cents / metrics.servings),
-            ),
-          note(
-            "Hinta-arvio yhdistää pakkaukset. Tarkista kotona olevien tuotteiden riittävyys.",
-          ),
+          ...weeklyDetails,
           create,
         ),
         btn("Kopioi aiempi viikko", () => {
@@ -4059,19 +4152,15 @@ function pantry() {
       ),
     );
     for (const p of s.pantry) {
-      const have = input(p.have, "Varastossa", "number");
-      have.min = 0;
-      have.max = 999;
-      have.onchange = run(async () => {
-        check(
-          Number.isInteger(+have.value) &&
-            +have.value >= 0 &&
-            +have.value <= 999,
-          "Tarkista määrä",
-        );
-        p.have = +have.value;
-        await changed();
-      });
+      const have = step(
+        p.have,
+        (n) => {
+          p.have = n;
+          return changed();
+        },
+        "Varastossa",
+        0,
+      );
       body.append(
         div(
           "box stack tight",
@@ -4087,7 +4176,8 @@ function pantry() {
               await changed();
             }),
           ),
-          split(
+          div(
+            "stock-counts",
             field("Varastossa", have),
             field(
               "Tavoite",

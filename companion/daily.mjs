@@ -1,4 +1,4 @@
-import { aisle } from "./views.mjs";
+import { aisle, sectionOrder, expandOrder } from "./views.mjs";
 import { familyOf, cost } from "./personal.mjs";
 import { check, dateOK, macros } from "./data.mjs";
 import {
@@ -206,8 +206,8 @@ export function everyday({
     d.classList.add("tour");
     const store = "shop:" + (s.pickup || s.store || "Oma kauppa"),
       order = new Set([
-        ...(s.aisleOrders?.[store] || s.aisles || []),
-        ...cart.lines.map((l) => aisle(map.get(l.id))),
+        ...expandOrder(s.aisleOrders?.[store] || s.aisles),
+        ...sectionOrder(cart.lines.map((l) => aisle(map.get(l.id)))),
       ]);
     const done = new Set(
       (list.checked || []).filter((id) => cart.lines.some((l) => l.id === id)),
