@@ -1,43 +1,47 @@
-// Coarse aisles for imports with a mixture of leaf categories and bare names.
-const aisles = [
-  ["Pakasteet", /pakast|jäätelö/],
-  ["Lapset", /vaippa|lastenruo|lastenater|vauva/],
+import { departments } from "./departments.mjs";
+export { aisle } from "./departments.mjs";
+
+// Keep the relative positions of departments arranged before the split.
+const previous = new Map([
   [
     "Koti ja hygienia",
-    /pesuaine|paperi|shampoo|saippua|hammastahna|siivous|talouspussi/,
+    [
+      "Kodinhoito ja taloustarvikkeet",
+      "Keittiö ja kattaus",
+      "Kosmetiikka ja hygienia",
+    ],
   ],
-  ["Juomat", /mehu|limsa|kivennäis|virvoitus|olut|juomat/],
-  ["Leipä ja leivonnaiset", /leivonnais|leipä|rieska|sämpyl|pulla/],
+  ["Juomat", ["Alkoholi- ja virvoitusjuomat", "Kahvit, teet ja mehut"]],
+  ["Leipä ja leivonnaiset", ["Leivät ja leivonnaiset"]],
   [
     "Maito, munat ja juusto",
-    /maito|kerma|juusto|jogurt|rahka|piimä|kaurajuoma|kananmun|voi$|margariini/,
+    ["Maito, munat ja rasvat", "Juustot, tofut ja kasvipohjaiset"],
   ],
-  [
-    "Liha ja kala",
-    /kala|lohi|liha|kana[n ]|broileri|leikkel|kinkku|makkara|nakki|possun/,
-  ],
+  ["Liha ja kala", ["Liha ja kasviproteiinit", "Kala ja merenelävät"]],
   [
     "Kuivatuotteet",
-    /riisi|makaron|mauste|jauho|tortilla|säilyke|pasta|kastike|kahvi|murska|pyree/,
+    [
+      "Kuivatuotteet ja leivonta",
+      "Pastat, riisit ja nuudelit",
+      "Hillot ja säilykkeet",
+      "Öljyt, maustaminen ja kastikkeet",
+    ],
   ],
-  [
-    "Hedelmät ja vihannekset",
-    /hedelm|vihanne|juure|marja|tomaatti|kurkku|avokado|porkkana|sipuli|salaatti|omena|banaani|kiivi|paprika|chili|sieni|peruna|rypäle|klementiini/,
-  ],
-];
-export function aisle(p) {
-  if (!p) return "Tarkistettavat";
-  for (const field of [p.category, p.name]) {
-    const hit = field && aisles.find(([, re]) => re.test(field.toLowerCase()));
-    if (hit) return hit[0];
-  }
-  return p.category || "Muut";
+]);
+export function expandOrder(order = []) {
+  return order.flatMap((k) => previous.get(k) || [k]);
 }
 export const money = (cents) =>
   (cents / 100).toLocaleString("fi", { style: "currency", currency: "EUR" });
 export function sectionOrder(keys, order = []) {
   return [
-    ...new Set(["Tarkistettavat", ...order, ...keys, "Ateriat ja ryhmät"]),
+    ...new Set([
+      "Tarkistettavat",
+      ...expandOrder(order),
+      ...departments,
+      ...keys.filter((k) => k !== "Ateriat ja ryhmät"),
+      "Ateriat ja ryhmät",
+    ]),
   ].filter((k) => keys.includes(k));
 }
 export function recentQueries(old, text) {

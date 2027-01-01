@@ -121,12 +121,21 @@ export function checkBox(label, value, fn) {
   t.onchange = run(() => fn(t.checked));
   return el("label", "check", t, label);
 }
-export function step(n, fn, label = "Määrä") {
+export function step(n, fn, label = "Määrä", minimum = 1) {
   const t = input(n, label, "number");
-  t.min = 1;
+  // A phone's number pad covers the buttons. Desktop users can still type.
+  if (
+    navigator.maxTouchPoints > 0 ||
+    matchMedia("(any-pointer: coarse)").matches
+  ) {
+    t.readOnly = true;
+    t.inputMode = "none";
+    t.tabIndex = -1;
+  }
+  t.min = minimum;
   t.max = 999;
   function change(k) {
-    if (Number.isInteger(k) && k >= 1 && k <= 999) {
+    if (Number.isInteger(k) && k >= minimum && k <= 999) {
       t.value = n = k;
       return fn(n);
     }
@@ -139,6 +148,32 @@ export function step(n, fn, label = "Määrä") {
     t,
     btn("+", () => change(n + 1)),
   );
+}
+// Mobile browsers may resize only the visual viewport, or overlay the keyboard.
+function trackViewport(d) {
+  const viewport = window.visualViewport;
+  const keyboard = navigator.virtualKeyboard;
+  const fit = () => {
+    const top = viewport?.offsetTop || 0;
+    const rect = keyboard?.boundingRect;
+    const height = viewport?.height || innerHeight;
+    const visible = rect?.height
+      ? Math.min(height, Math.max(0, rect.top - top))
+      : height;
+    d.style.setProperty("--visible", visible + "px");
+    d.style.setProperty("--offset", top + "px");
+    d.classList.toggle(
+      "short-view",
+      visible <= 520 || visible < innerHeight * 0.78,
+    );
+  };
+  fit();
+  const controller = new AbortController();
+  const options = { signal: controller.signal };
+  (viewport || window).addEventListener("resize", fit, options);
+  viewport?.addEventListener("scroll", fit, options);
+  keyboard?.addEventListener?.("geometrychange", fit, options);
+  d.addEventListener("close", () => controller.abort(), { once: true });
 }
 let helpHandler;
 export function enableHelp(handler) {
@@ -205,9 +240,11 @@ export function modal(name) {
   d.resume = () => {
     d.parked = false;
     document.body.append(d);
+    trackViewport(d);
     d.showModal();
     armBack();
   };
+  trackViewport(d);
   d.showModal();
   armBack();
   return { body, foot, close, d };

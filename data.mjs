@@ -401,11 +401,14 @@ export function validate(state) {
         state.queries.length <= 6 &&
         state.queries.every((v) => label(v) && v.length <= 80),
     );
+  if (state.uiMode != null)
+    check(["advanced", "simple"].includes(state.uiMode));
   if (state.textSize != null)
     check(["normal", "large", "xl"].includes(state.textSize));
   for (const k of ["compact", "mealGrid"])
     if (state[k] != null) check(typeof state[k] === "boolean");
-  if (state.theme) check(["auto", "dark", "light"].includes(state.theme));
+  if (state.theme)
+    check(["auto", "dark", "light", "white"].includes(state.theme));
   function validateList(l) {
     check(label(l.title) && Array.isArray(l.items) && Array.isArray(l.groups));
     l.groups.forEach(group);
@@ -636,6 +639,7 @@ export function merge(local, incoming, mode) {
       "compact",
       "mealGrid",
       "textSize",
+      "uiMode",
       "queries",
       "staples",
       "learnEnabled",
