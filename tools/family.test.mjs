@@ -226,14 +226,14 @@ try {
   await rows(c, 4);
   console.log("Catalogue updated without personal history");
   await click(b, "Tarkista ostokset");
-  await click(b, "Arkistoi lista");
+  await click(b, "Ostokset tehty");
   await click(b, "Peruuta");
   await click(b, "Sulje");
   await rows(b, 4);
   await click(b, "Listan toiminnot");
-  await click(b, "Arkistoi lista");
+  await click(b, "Ostokset tehty");
   await b.getByPlaceholder("Arkistonimi").fill("Viikon ruuat");
-  await click(b, "Arkistoi ja tyhjennä");
+  await click(b, "Vahvista ostokset");
   await rows(b, 0);
   await rows(c, 0);
   await c.reload();

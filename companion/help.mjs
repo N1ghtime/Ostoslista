@@ -82,8 +82,8 @@ const topics = [
   [
     "Kauppatila ja S-kaupat",
     "cart",
-    "Kauppatilassa napauta kerättyä tuotetta. Muokkaa osastojen järjestystä oman myymäläsi mukaan. Verkko-ostoksiin avaa Siirry S-kauppaan ja tarkista valinnat.",
-    "Tarkista   →   Siirry S-kauppaan",
+    "Kauppatilassa napauta kerättyä tuotetta. Muokkaa osastojen järjestystä oman myymäläsi mukaan. Tarkista verkko-ostokset ja avaa ostoskori S-kaupoissa. Vahvista ostokset sovelluksessa vasta tilauksen jälkeen.",
+    "Tarkista ostokset → Avaa S-kaupassa → Ostokset tehty",
     "Tekeekö sovellus tilauksen?",
     "Vahvistat itse tuotteet, hinnat, noutoajan ja maksun S-kaupoissa.",
   ],
@@ -99,8 +99,8 @@ const topics = [
   [
     "Mitä uutta?",
     "star",
-    "Versio 30.0 ryhmittelee tuotteet osastoihin. Selaa osastoja pluspainikkeesta ja muuta määriä painikkeilla − ja + ilman puhelimen näppäimistöä. Valitse yksinkertainen näkymä tai valkoinen väritys asetuksista.",
-    "Asetukset   →   Ulkoasu   →   Käyttöliittymä",
+    "Versiossa 31.0 Ostokset tehty tallentaa listan pohjaksi. Jos avasit ostoskorin S-kaupoissa, tuotteet kirjataan myös ostohistoriaan. Poista lista ei tallenna pohjaa eikä ostohistoriaa.",
+    "Listan toiminnot → Ostokset tehty → Vahvista ostokset",
     "Miten saan päivityksen?",
     "Avaa sovellus verkossa ja valitse Päivitä sovellus, kun uusi versio on valmis. Tallenna ensin keskeneräiset muutokset.",
   ],
@@ -116,7 +116,7 @@ const topics = [
   [
     "Arkistoidut listat",
     "archive",
-    "Kun olet vahvistanut tilauksen S-kaupoissa, palaa sovellukseen ja valitse Arkistoi lista. Voit nimetä pohjan ennen kuin tyhjennät nykyisen listan. Perhetilassa arkisto jaetaan listojen mukana.",
+    "Palaa tilauksen jälkeen sovellukseen ja valitse Ostokset tehty. Voit nimetä pohjan ennen vahvistamista. Vain viimeksi Avaa S-kaupassa -linkillä avattu ostoskori kirjataan ostohistoriaan. Kaupassa tehdyt muutokset eivät siirry automaattisesti. Perhetilassa arkisto jaetaan listojen mukana.",
     "Listan toiminnot → Arkistoidut listat → Käytä pohjana",
     "Muuttuuko alkuperäinen pohja?",
     "Saat muokattavan kopion ilman keräysmerkintöjä. Jos nykyisellä listalla on tuotteita, kopio avautuu erillisenä listana. Arkistointi ei kirjaa kuluja.",

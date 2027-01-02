@@ -1,4 +1,4 @@
-import { hasRows } from "./archive.mjs";
+import { hasRows, checkoutLines, deleteList } from "./archive.mjs";
 import { confirmArchive, openArchives } from "./archive-ui.mjs";
 import { FamilySync } from "./family-sync.mjs";
 import { displaySync, syncButton, familyDialog } from "./family-ui.mjs";
@@ -256,7 +256,9 @@ function save(next = s) {
       connection: null,
       connections: rooms.map(({ linked, ...room }) => ({
         ...room,
-        index: s.lists.indexOf(linked),
+        index: next.lists.includes(linked)
+          ? next.lists.indexOf(linked)
+          : s.lists.indexOf(linked),
       })),
     })
     .then(() => {
@@ -278,12 +280,14 @@ async function saveArchive(next, message) {
     index = s.current;
   if (!(await save(next))) return false;
   // Single-list shares track the active object by identity.
-  if (next.lists[index] !== old) {
+  if (next.lists.length === s.lists.length && next.lists[index] !== old) {
     for (const k of Object.keys(old)) delete old[k];
     Object.assign(old, next.lists[index]);
     next.lists[index] = old;
   }
+  const refreshHistory = s.history !== next.history;
   Object.assign(s, next);
+  if (refreshHistory) reindex();
   undoRemoval = undoEdit = null;
   render();
   scrollTo(0, 0);
@@ -291,17 +295,39 @@ async function saveArchive(next, message) {
   if (rooms.some(pendingSync)) setTimeout(() => syncRoom(), 600);
   return true;
 }
-function archiveButton(close) {
+function deleteButton(close) {
+  return btn(
+    "Poista lista",
+    async () => {
+      const linked = rooms.some((r) => r.linked === current());
+      const question = linked
+        ? "Tyhjennetäänkö jaettu lista kaikilta?"
+        : family.config
+          ? "Poistetaanko lista kaikilta perheen laitteilta?"
+          : "Poistetaanko lista?";
+      if (
+        !confirm(
+          question +
+            "\nListaa ei arkistoida eikä tuotteita kirjata ostohistoriaan.",
+        )
+      )
+        return;
+      if (await saveArchive(deleteList(s, linked), "Lista poistettu")) close();
+    },
+    "danger",
+  );
+}
+function purchaseButton(close) {
   const shared = family.config
     ? "family"
     : rooms.some((r) => r.linked === current())
       ? "room"
       : "";
   return btn(
-    "Arkistoi lista",
+    "Ostokset tehty",
     () => confirmArchive(s, map, shared, saveArchive, close),
     "tint",
-    "archive",
+    "done",
   );
 }
 function showArchives() {
@@ -311,6 +337,7 @@ async function changed(msg) {
   if (undoEdit?.saved) undoEdit = null;
   else if (undoEdit) undoEdit.saved = true;
   const l = current();
+  if (!hasRows(l)) delete l.checkout;
   if (l.checked?.length) {
     const amounts = new Map(totals(l, map).lines.map((x) => [x.id, x.count]));
     l.checked = l.checked.filter(
@@ -334,7 +361,7 @@ async function start() {
   try {
     db = await database();
     const saved = await db.get("state");
-    s = saved || { ...initial(), seenRelease: "30" };
+    s = saved || { ...initial(), seenRelease: "31" };
     onboarding = await setup(
       db,
       !saved,
@@ -520,20 +547,20 @@ function render() {
   main.replaceChildren([shopping, groups, weekView, settings][tab]());
   if (
     tab === 0 &&
-    s.seenRelease !== "30" &&
+    s.seenRelease !== "31" &&
     !onboarding.banner() &&
     s.lists.some((l) => l.items.length || l.groups.length)
   )
     main.prepend(
       split(
         btn(
-          "Mitä uutta versiossa 30?",
+          "Mitä uutta versiossa 31?",
           () => showHelp("", true),
           "plain",
           "help",
         ),
         tool("close", "Piilota päivitysuutiset", () => {
-          s.seenRelease = "30";
+          s.seenRelease = "31";
           return changed();
         }),
       ),
@@ -1253,7 +1280,7 @@ function shopping() {
   lastAmounts.set(l, new Map(cart.lines.map((x) => [x.id, x.count])));
   const more = () => {
     const { body, close } = modal("Listan toiminnot");
-    if (hasRows(l)) body.append(archiveButton(close));
+    if (hasRows(l)) body.append(purchaseButton(close), deleteButton(close));
     body.append(
       btn(
         "Arkistoidut listat",
@@ -1418,7 +1445,7 @@ function shopping() {
               : "Ostoslista",
         ),
       ),
-      btn("Siirry S-kauppaan", preview, "primary", "cart"),
+      btn("Tarkista ostokset", preview, "primary", "cart"),
     );
   return div("layout shop" + (s.compact ? " compact" : ""), left, right, dock);
 }
@@ -1446,27 +1473,8 @@ function manageLists() {
       ),
     ),
   );
-  if (s.lists.length > 1 && !rooms.some((r) => r.linked === current()))
-    body.append(
-      btn(
-        "Poista lista",
-        () => {
-          if (
-            !confirm(
-              family.config
-                ? "Poistetaanko lista kaikilta perheen laitteilta?"
-                : "Poistetaanko lista?",
-            )
-          )
-            return;
-          removeEntry(s.lists, s.current, "Lista poistettu");
-          s.current = 0;
-          close();
-          return changed();
-        },
-        "danger",
-      ),
-    );
+  if (s.lists.length > 1 || hasRows(current()))
+    body.append(deleteButton(close));
   s.lists.forEach((l, i) =>
     body.append(
       tile(
@@ -1578,18 +1586,32 @@ async function preview() {
       body.append(note("Ei ostettavia tuotteita."));
     if (cart.lines.length && !cart.pending.length) {
       try {
-        foot.append(
-          link(
-            "Avaa S-kaupassa",
-            await basket(cart, map),
-            "button primary full",
-          ),
+        const open = link(
+          "Avaa S-kaupassa",
+          await basket(cart, map),
+          "button primary full",
         );
+        const sent = checkoutLines(cart, map);
+        // Keep normal new-tab navigation. Only an activated external link
+        // arms this list, never generating a URL or opening the preview.
+        const remember = run(async (e) => {
+          if (e.defaultPrevented || (e.type === "auxclick" && e.button !== 1))
+            return;
+          if (list !== current() || !hasRows(list)) {
+            e.preventDefault();
+            return;
+          }
+          list.checkout = sent;
+          await save();
+        });
+        open.onclick = remember;
+        open.onauxclick = remember;
+        foot.append(open);
       } catch (e) {
         foot.append(warning(e.message));
       }
     }
-    if (hasRows(list)) foot.append(archiveButton(close));
+    if (hasRows(list)) foot.append(purchaseButton(close), deleteButton(close));
   }
   function editLine(sources, originalCount) {
     const editor = modal("Muokkaa tuotetta");
@@ -2996,7 +3018,7 @@ function settings() {
   const last = onboarding.exportedAt();
   const top = div(
     "setup-card stack tight",
-    split(title("Asetukset"), bold("30.0")),
+    split(title("Asetukset"), bold("31.0")),
     bold(s.pickup || "Valitse noutomyymälä"),
     note(
       index.length +
@@ -3305,10 +3327,18 @@ function history(rows, preview) {
   function show() {
     updateCount();
     for (const r of filtered.slice(offset, offset + 60)) {
+      const last = r.events?.findLast((e) => e.orderId);
       const label =
         r.name +
         (r.frequency ? " · " + r.frequency + " ostoa" : "") +
-        (r.weight ? " · painotuote" : "");
+        (r.weight ? " · painotuote" : "") +
+        (last
+          ? " · S-kaupat " +
+            new Date(last.date + "T12:00:00").toLocaleDateString("fi-FI") +
+            " · " +
+            last.quantity +
+            " kpl"
+          : "");
       if (preview)
         results.append(
           checkBox(label, selected.has(r), (v) => {

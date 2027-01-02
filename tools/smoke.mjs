@@ -320,7 +320,7 @@ try {
     await page.context().setOffline(false);
     await press("Asetukset");
     await setting("Tietoja sovelluksesta");
-    await page.getByText("Ostoslista 30.0", { exact: true }).waitFor();
+    await page.getByText("Ostoslista 31.0", { exact: true }).waitFor();
     await page.getByText(/Offline-käyttö: valmis/).waitFor();
     await setting("Suosikit ja tuotevalinnat");
     const dictionary = page.waitForEvent("filechooser");
@@ -597,7 +597,10 @@ try {
     const rowCount = await page.locator("main .row").count();
     assert.ok(rowCount > 0);
     await press("Tarkista ostokset");
-    await press("Arkistoi lista", modal());
+    await press("Ostokset tehty", modal());
+    await modal()
+      .getByText(/Ostohistoria ei muutu/)
+      .waitFor();
     await modal().getByPlaceholder("Arkistonimi").fill("Testiostos");
     await page.evaluate(() => {
       const put = IDBObjectStore.prototype.put;
@@ -609,12 +612,12 @@ try {
         return put.call(this, value, key);
       };
     });
-    await press("Arkistoi ja tyhjennä", modal());
+    await press("Vahvista ostokset", modal());
     await modal()
       .getByText(/Tallennus epäonnistui/)
       .waitFor();
     assert.equal(await page.locator("main .row").count(), rowCount);
-    await press("Arkistoi ja tyhjennä", modal());
+    await press("Vahvista ostokset", modal());
     await page.locator(".empty").waitFor();
     await page.reload();
     await press("Arkistoidut listat");
@@ -694,6 +697,73 @@ try {
     );
     await press("Ostoslista");
     await page.getByText("Omat ryhmät", { exact: true }).waitFor();
+    // Use a fresh list and intercept every retailer request in this offline context.
+    const stored = () =>
+      page.evaluate(async () => {
+        const { database } = await import("./data.mjs");
+        return (await database()).get("state");
+      });
+    const before = await stored();
+    await press("Listan toiminnot");
+    await press("Hallitse listoja", modal());
+    await press("Uusi lista", modal());
+    await press("Lisää tuotteita");
+    await search.fill("maito");
+    await modal().getByText("Kevytmaito", { exact: true }).first().tap();
+    await press("+", modal());
+    await press("Lisää", modal());
+    await press("Valmis", modal());
+    await page
+      .context()
+      .route("https://www.s-kaupat.fi/**", (route) =>
+        route.fulfill({ body: "Test basket" }),
+      );
+    async function handoff() {
+      await press("Tarkista ostokset");
+      const popup = page.waitForEvent("popup");
+      await modal().getByText("Avaa S-kaupassa", { exact: true }).click();
+      await (await popup).close();
+      await page.waitForFunction(async () => {
+        const { database } = await import("./data.mjs");
+        const state = await (await database()).get("state");
+        return !!state.lists[state.current].checkout;
+      });
+    }
+    await handoff();
+    await shot("completion");
+    await press("Ostokset tehty", modal());
+    await modal()
+      .getByText(/Ostohistoriaan kirjataan/)
+      .waitFor();
+    await press("Peruuta", modal());
+    assert.deepEqual((await stored()).history, before.history);
+    await page.reload();
+    await press("Listan toiminnot");
+    await press("Ostokset tehty", modal());
+    await shot("confirm-order");
+    await press("Vahvista ostokset", modal());
+    await page.locator("main .empty").waitFor();
+    const recorded = await stored();
+    assert.equal(recorded.archives.length, before.archives.length + 1);
+    const purchases = recorded.history
+      .flatMap((r) => r.events || [])
+      .filter((e) => e.orderId === recorded.archives[0].id);
+    assert.equal(purchases.length, 1);
+    assert.equal(purchases[0].quantity, 2);
+    await press("Arkistoidut listat");
+    await modal().locator(".tile").first().click();
+    await press("Käytä pohjana", modal());
+    await handoff();
+    page.once("dialog", (d) => d.dismiss());
+    await press("Poista lista", modal());
+    assert.ok((await stored()).lists[0].checkout);
+    page.once("dialog", (d) => d.accept());
+    await press("Poista lista", modal());
+    await page.locator("dialog[open]").waitFor({ state: "hidden" });
+    const discarded = await stored();
+    assert.equal(discarded.lists.length, before.lists.length);
+    assert.deepEqual(discarded.archives, recorded.archives);
+    assert.deepEqual(discarded.history, recorded.history);
     assert.deepEqual(errors, []);
     console.log("Browser smoke OK");
   } catch (e) {

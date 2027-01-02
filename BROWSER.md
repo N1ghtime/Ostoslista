@@ -2,6 +2,13 @@
 
 Open [Ostoslista](https://n1ghtime.github.io/Ostoslista/) in a permitted current Chrome or Edge profile. No install or sign-in is required. The public app uses separate Cloudflare Workers for recipe links and optional shared lists. The local PC edition uses its own reader. These are separate browser origins and have separate local data. Back up before changing devices, origins or profiles.
 
+## Version 31.0 — finish or discard a list
+
+- Choose **Tarkista ostokset → Avaa S-kaupassa** to open the basket. Opening it does not record a purchase. After ordering, return and choose **Ostokset tehty → Vahvista ostokset** from the review or **Listan toiminnot (…)**.
+- Confirmation archives the current list as a reusable template and clears it. If you opened the basket, **Ostohistoria** also gains one purchase per distinct product with the date and combined pack count from the last basket opened for this list. The confirmation shows those products. Changes and payments on the external site are invisible to the app. No receipt amount is assumed.
+- Without a basket handoff, completion saves just the template. **Poista lista** discards the active list after confirmation, without adding an archive or a purchase. An empty list remains when discarding the only list. Existing history and saved templates stay intact.
+- In family mode the active basket travels with the list. Update all devices to 31.0 for cross-device completion. History only syncs if enabled for the family.
+
 ## Version 30.0 — departments and display choices
 
 Use **+ → Osastot ja suodattimet** to browse a department without opening the keyboard. Tap the search field to type, then tap a product to adjust its quantity with − and +. On a touch device, selecting, adding and cancelling leave the keyboard closed. The picker sizes itself to the visible area above the keyboard.
@@ -12,7 +19,6 @@ Under **Asetukset → Ulkoasu**, choose **Monipuolinen** (default) or **Yksinker
 
 ## Version 29.0 — archive a completed shopping list
 
-- After confirming the order in S-kaupat, return to **Tarkista ostokset → Arkistoi lista**. You can also use **Listan toiminnot (…) → Arkistoi lista** for an earlier order. Give it a name and confirm **Arkistoi ja tyhjennä**. Opening the shop alone leaves the list untouched. This saves the list as it appears in Ostoslista. Changes made only at the retailer and receipt amounts stay outside the snapshot.
 - The archive and the cleared list are saved together. The active list keeps its name, while other lists, saved meals and the catalogue are unchanged. Browse **Arkistoidut listat** on the empty screen or in **Listan toiminnot**. Search by product or list name and review the quantities recorded at archive time.
 - Choose **Käytä pohjana** to start with a fresh editable copy including groups and pending rows. An existing non-empty list stays available under **Vaihda listaa**. Photos and collection marks are excluded. The copy uses current product availability and pack sizes. Removing an archived template leaves copies intact.
 - Update all family devices to 29.0 or later before archiving. The first archived list upgrades the encrypted family document so older clients cannot overwrite archives. Archives sync as lists even when purchase history is off. Legacy single-list sharing clears the linked list and keeps the archive on the initiating device. Full browser backups include archives. Merging backups deduplicates them by ID.

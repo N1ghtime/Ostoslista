@@ -10,7 +10,8 @@ import {
 } from "../companion/family-wire.mjs";
 import { initial, blankList } from "../companion/data.mjs";
 import { secret } from "../companion/share.mjs";
-import { productRow } from "../companion/shop.mjs";
+import { personal, updateHistory } from "../companion/personal.mjs";
+import { productRow, totals } from "../companion/shop.mjs";
 import {
   identify,
   projectFamily,
@@ -172,7 +173,12 @@ test("Encrypted catalogue resumes an interrupted upload and download and reuses 
   await assert.rejects(pullCatalog(a, wire, { ...manifest, count: 5 }, noop));
 });
 
-import { archiveList, useArchive } from "../companion/archive.mjs";
+import {
+  archiveList,
+  useArchive,
+  checkoutLines,
+  deleteList,
+} from "../companion/archive.mjs";
 import { merge, readBackup, backup, validate } from "../companion/data.mjs";
 
 test("Archive preserves the order and groups, and reusing a template never mutates the saved copy", async () => {
@@ -249,4 +255,127 @@ test("A family archive clears only the completed rows and retains concurrent add
   assert.equal(combine(base, mine, other, defaults).data.archives.length, 1);
   const deleted = { ...mine, archives: [] };
   assert.equal(combine(mine, mine, deleted, defaults).data.archives.length, 0);
+});
+
+test("Only a handed-off basket enters purchase history, once per product, without guessed prices", async () => {
+  const state = initial(),
+    list = state.lists[0];
+  const withCode = { ...product, ean: "12345678" },
+    other = { name: "Omena", pack: "kpl", sokId: "999999992" };
+  const map = new Map([
+    [product.sokId, withCode],
+    [other.sokId, other],
+  ]);
+  const previous = {
+    name: "Vanha nimi",
+    ean: withCode.ean,
+    count: 1,
+    frequency: 4,
+    events: [{ date: "2025-01-03", paid: 125 }],
+  };
+  state.history = [previous];
+  list.items.push(productRow(withCode, 2), productRow(other, 3));
+  list.groups.push({
+    name: "Ateria",
+    icon: "🍜",
+    servings: 1,
+    batches: 3,
+    base: 1,
+    parts: [productRow(withCode, 1)],
+  });
+  assert.deepEqual(archiveList(state, map, "In-store").history, [previous]);
+  list.checkout = checkoutLines(totals(list, map), map);
+  list.items[0].count = 9;
+  const saved = await readBackup(await backup(state));
+  const next = archiveList(saved, map, "Order");
+  assert.equal(next.lists[0].checkout, undefined);
+  assert.equal(next.archives[0].checkout, undefined);
+  assert.equal(next.archives[0].lines[0].count, 12);
+  const [first, second] = next.history;
+  assert.equal(first.frequency, 5);
+  assert.equal(first.events[0].paid, 125);
+  assert.equal(first.events[1].quantity, 5);
+  assert.equal(first.events[1].paid, undefined);
+  assert.equal(second.frequency, 1);
+  assert.equal(second.events[0].quantity, 3);
+  assert.equal(personal(next.history, [withCode, other]).matched, 2);
+  assert.deepEqual(saved.history, [previous]);
+  const copy = useArchive(next, next.archives[0].id);
+  assert.deepEqual(archiveList(copy, map, "Copy").history, next.history);
+  copy.lists[0].checkout = checkoutLines(totals(copy.lists[0], map), map);
+  const repeat = archiveList(copy, map, "Repeat");
+  assert.equal(repeat.history[0].frequency, 6);
+  assert.equal(repeat.history[0].events.length, 3);
+  assert.deepEqual(
+    updateHistory(repeat.history, repeat.history).rows,
+    repeat.history,
+  );
+  assert.throws(() =>
+    validate({
+      ...saved,
+      lists: [{ ...list, checkout: [{ ...list.checkout[0], count: 0 }] }],
+    }),
+  );
+});
+test("Delete discards the basket and never adds templates or purchases", () => {
+  const s = initial(),
+    map = new Map([[product.sokId, product]]);
+  identify(s);
+  const l = s.lists[0];
+  l.items.push(productRow(product));
+  l.checkout = checkoutLines(totals(l, map), map);
+  const empty = deleteList(s);
+  assert.equal(empty.lists.length, 1);
+  assert.equal(empty.lists[0].uid, l.uid);
+  assert.equal(empty.lists[0].items.length, 0);
+  assert.equal(empty.lists[0].checkout, undefined);
+  assert.deepEqual(empty.history, []);
+  assert.equal(empty.archives, undefined);
+  s.lists.push(blankList("Other"));
+  const removed = deleteList(s);
+  assert.deepEqual(removed.lists, [blankList("Other")]);
+  assert.equal(removed.archives, undefined);
+  assert.deepEqual(removed.history, []);
+  assert.equal(deleteList(s, true).lists.length, 2);
+  assert.equal(s.lists[0].items.length, 1);
+});
+test("Family handoff survives a device change and completion respects history sharing", () => {
+  const s = initial(),
+    map = new Map([[product.sokId, product]]);
+  identify(s);
+  const l = s.lists[0];
+  l.items.push(productRow(product, 3));
+  const scope = { ...defaults, history: true };
+  const base = projectFamily(s, scope);
+  l.checkout = checkoutLines(totals(l, map), map);
+  const sent = projectFamily(s, scope);
+  const phone = applyFamily(initial(), combine(base, base, sent, scope).data);
+  assert.equal(phone.lists[0].checkout[0].count, 3);
+  const finished = archiveList(phone, map, "Phone");
+  assert.equal(projectFamily(finished, defaults).history, undefined);
+  const done = projectFamily(finished, scope);
+  assert.equal(done.history[0].events[0].quantity, 3);
+  const both = combine(
+    sent,
+    done,
+    projectFamily(archiveList(s, map, "PC"), scope),
+    scope,
+  ).data;
+  assert.equal(both.history[0].frequency, 1);
+  const two = structuredClone(s);
+  two.lists.push({ ...structuredClone(l), uid: crypto.randomUUID() });
+  const shared = projectFamily(two, scope);
+  const first = projectFamily(archiveList(two, map, "One"), scope);
+  two.current = 1;
+  const second = projectFamily(archiveList(two, map, "Two"), scope);
+  const combined = combine(shared, first, second, scope);
+  assert.equal(combined.data.history[0].frequency, 2);
+  assert.equal(combined.data.history[0].events.length, 2);
+  assert.equal(combined.conflict, false);
+  assert.equal(both.lists[0].checkout, undefined);
+  assert.equal(
+    combine(base, sent, projectFamily(deleteList(s), scope), scope).data
+      .lists[0].checkout,
+    undefined,
+  );
 });

@@ -46,7 +46,7 @@ function commit(win, label, prepare, save, done, message, style = "primary") {
 
 export function confirmArchive(state, map, shared, save, close) {
   const list = state.lists[state.current],
-    win = modal("Arkistoi lista");
+    win = modal("Ostokset tehty");
   const name = input(list.title, "Arkistonimi");
   name.maxLength = 120;
   const { lines, pending } = totals(list, map);
@@ -56,12 +56,45 @@ export function confirmArchive(state, map, shared, save, close) {
     note(
       "Lista tallentuu pohjaksi tuotteineen, määrineen ja ryhmineen. Nykyinen lista tyhjenee. Muut listat säilyvät.",
     ),
-    note("Arkistointi ei lähetä tilausta eikä kirjaa kuluja."),
+    list.checkout
+      ? bold(
+          "Ostohistoriaan kirjataan viimeksi S-kaupoissa avattu ostoskori (" +
+            count(list.checkout.length) +
+            ").",
+        )
+      : note(
+          "Et avannut tämän listan ostoskoria S-kaupoissa. Ostohistoria ei muutu.",
+        ),
+    note("Vahvista tilaus erikseen S-kaupoissa. Maksusummaa ei kirjata."),
   );
+  if (list.checkout) {
+    const amounts = new Map(lines.map((r) => [r.id, r.count]));
+    if (
+      pending.length ||
+      amounts.size !== list.checkout.length ||
+      list.checkout.some((r) => amounts.get(r.id) !== r.count)
+    ) {
+      win.body.append(
+        warning(
+          "Lista on muuttunut. Arkistoon tallennetaan nykyinen lista. Tarkista ostohistoriaan kirjattavat tuotteet tai avaa päivitetty ostoskori S-kaupoissa.",
+        ),
+      );
+    }
+    win.body.append(
+      el(
+        "details",
+        "",
+        el("summary", "", "Ostohistoriaan kirjattavat tuotteet"),
+        ...list.checkout.map((r) =>
+          split(note(r.name), bold(r.count + " kpl")),
+        ),
+      ),
+    );
+  }
   if (shared === "family")
     win.body.append(
       note(
-        "Arkisto ja tyhjä lista näkyvät perheelle. Päivitä kaikki laitteet versioon 29 tai uudempaan ennen ensimmäistä arkistointia.",
+        "Arkisto ja tyhjä lista näkyvät perheelle. Ostohistoria jaetaan vain, jos perhe on ottanut sen käyttöön.",
       ),
     );
   if (shared === "room")
@@ -74,11 +107,13 @@ export function confirmArchive(state, map, shared, save, close) {
     btn("Peruuta", win.d.requestDismiss, "plain"),
     commit(
       win,
-      "Arkistoi ja tyhjennä",
+      "Vahvista ostokset",
       () => archiveList(state, map, name.value),
       save,
       close,
-      "Lista arkistoitu",
+      list.checkout
+        ? "Ostos kirjattu ja lista arkistoitu"
+        : "Lista arkistoitu ilman ostokirjausta",
     ),
   );
 }
@@ -90,7 +125,7 @@ export function openArchives(state, shared, save) {
   if (!entries.length) {
     win.body.append(
       note(
-        "Arkisto on tyhjä. Valitse ostosten jälkeen Listan toiminnot → Arkistoi lista.",
+        "Arkisto on tyhjä. Valitse ostosten jälkeen Listan toiminnot → Ostokset tehty.",
       ),
     );
     return;
