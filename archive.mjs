@@ -2,7 +2,7 @@ import { blankList, check, validate, validateCheckout } from "./data.mjs";
 import { archiveCopy } from "./family-data.mjs";
 import { historyKey } from "./personal.mjs";
 import { localDate } from "./daily.mjs";
-import { totals } from "./shop.mjs";
+import { productRow, totals } from "./shop.mjs";
 
 export const hasRows = (list) => !!(list.items.length || list.groups.length);
 
@@ -29,8 +29,7 @@ export function checkoutLines(cart, map) {
   }));
 }
 
-// A correction belongs to the confirmed purchase only, never the active
-// family list or the reusable template. Replacements retain the pack count.
+// Keep corrections in the draft until confirmation. Replacements retain the pack count.
 export function putPurchase(lines, product, amount, replace) {
   const found = lines.find((r) => r.id === product.sokId && r !== replace);
   const count = (found?.count || 0) + (replace?.count ?? amount);
@@ -115,22 +114,27 @@ export function archiveList(state, map, title, purchases) {
     round && !archives.some((entry) => entry.id === round)
       ? round
       : crypto.randomUUID();
+  const confirmed = list.checkout ? (purchases ?? list.checkout) : null;
+  if (confirmed) validateCheckout(confirmed);
+  // Reuse the same pack counts for history, preview and "Käytä pohjana".
+  // Re-expanding meal groups would put removed ingredients back in the cart.
   const entry = archiveCopy({
-    ...list,
+    items: confirmed
+      ? confirmed.map(({ id, name, count }) =>
+          productRow({ sokId: id, name }, count),
+        )
+      : list.items,
+    groups: confirmed ? [] : list.groups,
     id,
     title: title.trim(),
     archivedAt: Date.now(),
-    lines: totals(list, map).lines,
+    lines: confirmed ?? totals(list, map).lines,
   });
   const next = replaceCurrent(state, {
     ...blankList(list.title),
     batchId: crypto.randomUUID(),
   });
-  if (list.checkout) {
-    const confirmed = purchases ?? list.checkout;
-    validateCheckout(confirmed);
-    next.history = recordOrder(state.history, confirmed, id);
-  }
+  if (confirmed) next.history = recordOrder(state.history, confirmed, id);
   return validate({ ...next, archives: [entry, ...archives] });
 }
 export function useArchive(state, id) {
