@@ -1,7 +1,16 @@
-import { hasRows, archiveList, useArchive, putPurchase } from "./archive.mjs";
+import { archivedName } from "./data.mjs";
+import {
+  archiveChoices,
+  hasRows,
+  copyTitle,
+  archiveList,
+  useArchive,
+  putPurchase,
+} from "./archive.mjs";
 import {
   btn,
   step,
+  checkBox,
   modal,
   field,
   input,
@@ -22,6 +31,19 @@ const date = (time) =>
     timeStyle: "short",
   });
 const count = (n) => (n === 1 ? "1 tuote" : n + " tuotetta");
+
+export function nameWarning(state, input) {
+  const alert = warning(
+    "Arkistossa on jo samanniminen lista. Voit silti käyttää nimeä. Aiempi lista säilyy.",
+  );
+  alert.setAttribute("role", "status");
+  function update() {
+    alert.hidden = !archivedName(state, input.value);
+  }
+  input.addEventListener("input", update);
+  update();
+  return alert;
+}
 
 function commit(win, label, prepare, save, done, message, style = "primary") {
   const button = btn(
@@ -189,6 +211,7 @@ export function confirmArchive(
   );
   win.body.append(
     field("Listan nimi arkistossa", name),
+    nameWarning(state, name),
     note(
       list.checkout
         ? "Vahvistus tyhjentää nykyisen listan. Muut listat säilyvät."
@@ -252,7 +275,7 @@ export function confirmArchive(
     );
   win.foot.append(btn("Peruuta", win.d.requestDismiss, "plain"), finish);
 }
-export function openArchives(state, shared, save) {
+export function openArchives(state, shared, save, map) {
   const win = modal("Arkistoidut listat");
   const entries = [...(state.archives || [])].sort(
     (a, b) => b.archivedAt - a.archivedAt,
@@ -296,47 +319,94 @@ export function openArchives(state, shared, save) {
   }
   function preview(e) {
     const view = modal(e.title);
-    view.body.append(bold(date(e.archivedAt) + " · " + count(e.lines.length)));
-    if (e.groups.length)
-      view.body.append(
-        note(
-          "Ryhmät · " +
-            e.groups
-              .map((g) => g.name + (g.batches > 1 ? " × " + g.batches : ""))
-              .join(", "),
-        ),
+    const current = state.lists[state.current],
+      busy = hasRows(current);
+    const name = input(copyTitle(state), "Uuden listan nimi");
+    name.maxLength = 120;
+    const choices = archiveChoices(e, map);
+    const summary = bold("");
+    summary.setAttribute("aria-live", "polite");
+    const rows = div("stack tight archive-rows");
+    const toggles = [];
+    function update() {
+      const n = choices.filter((r) => r.included).length;
+      summary.textContent = n + " / " + choices.length + " valittu";
+      accept.disabled = !n || !name.value.trim();
+      toggle.textContent =
+        n === choices.length ? "Poista valinnat" : "Valitse kaikki";
+    }
+    const accept = commit(
+      view,
+      "Käytä pohjana",
+      () => useArchive(state, e.id, choices, name.value),
+      save,
+      win.close,
+      "Muokattava kopio avattu",
+    );
+    name.addEventListener("input", update);
+    const toggle = btn(
+      "",
+      () => {
+        const include = !choices.every((c) => c.included);
+        for (const set of toggles) set(include);
+        update();
+      },
+      "tint",
+    );
+    let last = null;
+    for (const choice of choices) {
+      const { group, row } = choice;
+      if (group && group !== last)
+        rows.append(bold(group.name + " × " + group.batches));
+      last = group;
+      const amount = step(
+        choice.count,
+        (n) => {
+          choice.count = n;
+        },
+        "Määrä · " + choice.name,
       );
-    const busy = hasRows(state.lists[state.current]);
+      const label = checkBox(choice.name, choice.included, (v) => {
+        set(v);
+        update();
+      });
+      const line = div(
+        "between archive-row",
+        div(
+          "grow",
+          label,
+          row.status !== "buy" &&
+            note(row.status === "home" ? "Kotona" : "Ohitettu"),
+        ),
+        amount,
+      );
+      function set(value) {
+        choice.included = value;
+        label.querySelector("input").checked = value;
+        for (const control of amount.querySelectorAll("button,input"))
+          control.disabled = !value;
+        line.classList.toggle("excluded", !value);
+      }
+      toggles.push(set);
+      set(choice.included);
+      rows.append(line);
+    }
     view.body.append(
       note(
-        busy
-          ? "Kopio avautuu uutena listana. Nykyinen lista säilyy."
-          : "Kopio avautuu tyhjälle listalle ilman keräysmerkintöjä.",
+        date(e.archivedAt) +
+          (busy
+            ? " · Nykyinen lista säilyy."
+            : " · Kopio avautuu tyhjälle listalle."),
       ),
+      field("Uuden listan nimi", name),
+      nameWarning(state, name),
+      note(
+        "Valitse tuotteet ja tarkista pakkausmäärät. Arkistopohja säilyy ennallaan.",
+      ),
+      split(summary, toggle),
+      rows,
     );
-    for (const r of e.lines)
-      view.body.append(split(div("grow", r.name), bold(r.count + " kpl")));
-    if (!e.lines.length) view.body.append(note("Ei valmiita tuoterivejä."));
-    const details = el("details", "", el("summary", "", "Pohjan kaikki rivit"));
-    for (const g of [{ parts: e.items }, ...e.groups]) {
-      if (g.name) details.append(bold(g.name + " × " + g.batches));
-      for (const r of g.parts)
-        details.append(
-          note(
-            r.term +
-              " · " +
-              (r.amount && r.unit && !r.explicit
-                ? r.amount + " " + r.unit
-                : r.count + " kpl") +
-              (r.status === "home"
-                ? " · Kotona"
-                : r.status === "omit"
-                  ? " · Ohitettu"
-                  : ""),
-          ),
-        );
-    }
-    view.body.append(details);
+    update();
     view.foot.append(
       btn(
         "Poista arkistosta",
@@ -363,7 +433,7 @@ export function openArchives(state, shared, save) {
               () => {
                 view.close();
                 win.close();
-                openArchives(state, shared, save);
+                openArchives(state, shared, save, map);
               },
               "Pohja poistettu",
               "danger",
@@ -372,14 +442,7 @@ export function openArchives(state, shared, save) {
         },
         "plain",
       ),
-      commit(
-        view,
-        "Käytä pohjana",
-        () => useArchive(state, e.id),
-        save,
-        win.close,
-        "Muokattava kopio avattu",
-      ),
+      accept,
     );
   }
   search.oninput = show;

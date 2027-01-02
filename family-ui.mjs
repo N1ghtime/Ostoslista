@@ -1,3 +1,4 @@
+import { ask } from "./ui.mjs";
 import { check, backup } from "./data.mjs";
 import {
   btn,
@@ -176,15 +177,15 @@ function setup(f, joining, url = "") {
     async () => {
       const invite = joining ? parseInvitation(code.value) : null;
       if (
-        !confirm(
+        !(await ask(
           joining
             ? "Luotatko kutsun lähettäjään? Perheen valitsemat tiedot ja tulevat muutokset synkronoidaan molempiin suuntiin."
             : "Jaa valitut tiedot ja kaikki listat perheeseen?",
-        )
+        ))
       )
         return;
       go.disabled = true;
-      d.guard = () => false;
+      d.guard = async () => false;
       try {
         await f.activate(name.value, device.value, scope, invite, mergeLocal);
         close();
@@ -253,11 +254,11 @@ export function familyDialog(f, url = "") {
               "Poista laite",
               async () => {
                 if (
-                  !confirm(
+                  !(await ask(
                     "Katkaistaanko laitteen " +
                       member.name +
                       " yhteys? Aiemmat tiedot säilyvät laitteella.",
-                  )
+                  ))
                 )
                   return;
                 await f.wire.api("remove", { device: member.device });
@@ -374,11 +375,11 @@ export function familyDialog(f, url = "") {
           config.admin && !f.revoked ? "Poista perhe" : "Poistu perheestä",
           async () => {
             if (
-              !confirm(
+              !(await ask(
                 config.admin && !f.revoked
                   ? "Poistetaanko koko perhe ja kaikki sen pilvitiedot? Laitteiden paikalliset kopiot jäävät."
                   : "Irrotetaanko tämä laite perheestä?",
-              )
+              ))
             )
               return;
             const ending = f.disconnect(restore);

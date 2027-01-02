@@ -1,5 +1,7 @@
-import { hasRows, checkoutLines, deleteList } from "./archive.mjs";
-import { confirmArchive, openArchives } from "./archive-ui.mjs";
+import { ask } from "./ui.mjs";
+import { suggestedTitle, refreshTitles } from "./data.mjs";
+import { clearList, hasRows, checkoutLines, deleteList } from "./archive.mjs";
+import { nameWarning, confirmArchive, openArchives } from "./archive-ui.mjs";
 import { FamilySync } from "./family-sync.mjs";
 import { displaySync, syncButton, familyDialog } from "./family-ui.mjs";
 import { identify } from "./family-data.mjs";
@@ -23,11 +25,11 @@ let onboarding,
   openSetting = "";
 const drafts = new Map();
 function resumable(d, dirty) {
-  d.guard = () =>
+  d.guard = async () =>
     !dirty() ||
-    confirm(
+    (await ask(
       "Hylätäänkö muutokset? Voit säilyttää ne valitsemalla Jatka myöhemmin.",
-    );
+    ));
   const park = btn(
     "Jatka myöhemmin",
     () => {
@@ -295,26 +297,44 @@ async function saveArchive(next, message) {
   if (rooms.some(pendingSync)) setTimeout(() => syncRoom(), 600);
   return true;
 }
-function deleteButton(close) {
+function deleteButton(close, clear = false) {
+  const label = clear ? "Tyhjennä lista" : "Poista lista";
   return btn(
-    "Poista lista",
+    label,
     async () => {
-      const linked = rooms.some((r) => r.linked === current());
-      const question = linked
-        ? "Tyhjennetäänkö jaettu lista kaikilta?"
+      const list = current(),
+        linked = rooms.some((r) => r.linked === list);
+      const question =
+        clear || linked ? "Tyhjennetäänkö lista?" : "Poistetaanko lista?";
+      const impact = linked
+        ? "Jaettu lista tyhjenee kaikilta. "
         : family.config
-          ? "Poistetaanko lista kaikilta perheen laitteilta?"
-          : "Poistetaanko lista?";
+          ? "Muutos näkyy perheen kaikilla laitteilla. "
+          : "";
       if (
-        !confirm(
-          question +
-            "\nListaa ei arkistoida eikä tuotteita kirjata ostohistoriaan.",
-        )
+        !(await ask(
+          "“" +
+            list.title +
+            "”\n" +
+            impact +
+            (clear ? "Listan nimi säilyy. " : "") +
+            "Listaa ei arkistoida eikä tuotteita kirjata ostohistoriaan.",
+          label,
+          question,
+          true,
+        ))
       )
         return;
-      if (await saveArchive(deleteList(s, linked), "Lista poistettu")) close();
+      check(current() === list, "Lista on vaihtunut. Yritä uudelleen.");
+      if (
+        await saveArchive(
+          clear ? clearList(s) : deleteList(s, linked),
+          clear ? "Lista tyhjennetty" : "Lista poistettu",
+        )
+      )
+        close?.();
     },
-    "danger",
+    clear ? "danger plain clear-list" : "danger",
   );
 }
 function purchaseButton(close) {
@@ -331,7 +351,7 @@ function purchaseButton(close) {
   );
 }
 function showArchives() {
-  openArchives(s, !!family.config, saveArchive);
+  openArchives(s, !!family.config, saveArchive, map);
 }
 async function changed(msg) {
   if (undoEdit?.saved) undoEdit = null;
@@ -361,7 +381,7 @@ async function start() {
   try {
     db = await database();
     const saved = await db.get("state");
-    s = saved || { ...initial(), seenRelease: "33" };
+    s = saved || { ...initial(), seenRelease: "34" };
     onboarding = await setup(
       db,
       !saved,
@@ -446,6 +466,22 @@ async function start() {
       },
     });
     await family.start();
+    // Refresh a tab left open over the Monday boundary, including after sleep.
+    const checkWeek = () => {
+      if (
+        document.hidden ||
+        unsaved ||
+        syncing ||
+        document.querySelector("dialog[open]")
+      )
+        return;
+      if (refreshTitles(s)) {
+        save();
+        render();
+      }
+    };
+    document.addEventListener("visibilitychange", checkWeek);
+    setInterval(checkWeek, 60000);
     helpButton.before(syncButton(family));
     displaySync(family);
     reindex();
@@ -505,7 +541,7 @@ async function start() {
 }
 const theme = matchMedia("(prefers-color-scheme: dark)");
 function setTheme() {
-  document.documentElement.dataset.layout = s.uiMode || "advanced";
+  document.documentElement.dataset.layout = s.uiMode || "simple";
   document.documentElement.dataset.size = s.textSize || "normal";
   document.documentElement.dataset.theme =
     !s.theme || s.theme === "auto"
@@ -529,6 +565,7 @@ function networkStatus() {
   if (banner) banner.hidden = navigator.onLine;
 }
 function render() {
+  if (refreshTitles(s)) save();
   setTheme();
   nav.replaceChildren(
     ...["Ostoslista", "Ateriat", "Viikko", "Asetukset"].map((t, i) =>
@@ -547,20 +584,20 @@ function render() {
   main.replaceChildren([shopping, groups, weekView, settings][tab]());
   if (
     tab === 0 &&
-    s.seenRelease !== "33" &&
+    s.seenRelease !== "34" &&
     !onboarding.banner() &&
     s.lists.some((l) => l.items.length || l.groups.length)
   )
     main.prepend(
       split(
         btn(
-          "Mitä uutta versiossa 33?",
+          "Mitä uutta versiossa 34?",
           () => showHelp("", true),
           "plain",
           "help",
         ),
         tool("close", "Piilota päivitysuutiset", () => {
-          s.seenRelease = "33";
+          s.seenRelease = "34";
           return changed();
         }),
       ),
@@ -650,16 +687,16 @@ function productSearch(term) {
   q.setAttribute("role", "searchbox");
   return q;
 }
-function learnChoice(term, p, remember = false) {
+async function learnChoice(term, p, remember = false) {
   if (
     remember ||
     (observeChoice(s, term, p) &&
-      confirm(
+      (await ask(
         "Valitsit saman tuotteen uudelleen. Muistetaanko valinta jatkossa?\n" +
           term +
           " → " +
           p.name,
-      ))
+      )))
   ) {
     rememberChoice(s, term, p);
   }
@@ -926,7 +963,7 @@ function picker({
           await changed();
         } else await onPick(p, n, remember);
         if (!defer && !linking && label.trim() && (remember || row || multi)) {
-          learnChoice(label, p, remember);
+          await learnChoice(label, p, remember);
           await save();
         }
         if (!multi) close();
@@ -1044,29 +1081,87 @@ function add(r) {
   else l.items.push(r);
   return changed();
 }
-function search() {
-  const q = productSearch("");
-  const open = (typing) => {
+function searchField(label, action, open) {
+  const q = input("", label);
+  q.setAttribute("role", "searchbox");
+  q.inputMode = "search";
+  function launch(typing) {
     q.blur();
+    const term = q.value;
+    q.value = "";
+    open(term, typing);
+  }
+  q.onclick = q.oninput = () => launch(true);
+  return div(
+    "search",
+    tool("search", action, () => launch(false)),
+    q,
+  );
+}
+function search() {
+  return searchField(pickerLabel, "Lisää tuotteita", (term, typing) =>
     picker({
       typing,
-      term: q.value,
+      term,
       multi: true,
       listEdit: true,
       onPick: (p, n) => add(productRow(p, n)),
-    });
-  };
-  q.onclick = () => open(true);
-  q.oninput = () => {
-    open(true);
-    q.value = "";
-  };
-  return div(
-    "search",
-    icon("search"),
-    q,
-    tool("plus", "Lisää tuotteita", () => open(false)),
+    }),
   );
+}
+function mealSearch() {
+  return searchField("Hae aterioita", "Lisää aterioita", (query, typing) => {
+    const { body, close, d } = modal("Hae aterioita");
+    d.classList.add("picker", "meal-search");
+    const term = input(query, "Hae ateriaa tai aineksia", "search"),
+      results = div("results");
+    function draw() {
+      const matches = meals(s.templates, s, { query: term.value, map }).filter(
+        ({ g }) => !g.draft,
+      );
+      results.replaceChildren();
+      for (const { g } of matches) {
+        const row = tile(
+          mealPicture(g),
+          g.name,
+          g.parts.length + " ainesta · " + g.servings + " annosta",
+          () => {
+            close();
+            return addCopy(g);
+          },
+          icon("plus"),
+        );
+        row.setAttribute("aria-label", "Lisää ateria · " + g.name);
+        results.append(row);
+      }
+      if (!matches.length)
+        results.append(
+          note(
+            term.value
+              ? "Ei osumia."
+              : "Tallenna ensin ateria Ateriat-välilehdellä.",
+          ),
+          btn(
+            "Avaa ateriat",
+            () => {
+              close();
+              tab = 1;
+              render();
+              scrollTo(0, 0);
+            },
+            "tint",
+          ),
+        );
+      results.scrollTop = 0;
+    }
+    term.oninput = draw;
+    term.onkeydown = (e) => {
+      if (e.key === "Enter") term.blur();
+    };
+    body.append(div("search", icon("search"), term), results);
+    draw();
+    if (typing) term.focus({ preventScroll: true });
+  });
 }
 function removeEntry(array, index, label) {
   const [item] = array.splice(index, 1);
@@ -1145,7 +1240,7 @@ function priceWarning(cart) {
 const lastAmounts = new WeakMap();
 const folds = new WeakMap();
 function shopping() {
-  const simple = s.uiMode === "simple";
+  const simple = s.uiMode !== "advanced";
   const l = current(),
     room = rooms.find((r) => r.linked === l),
     cart = totals(l, map);
@@ -1321,17 +1416,23 @@ function shopping() {
         "",
         "list",
       ),
-      simple &&
+    );
+    if (simple) {
+      body.append(
         btn("Hinnat ja kulut", () => {
           close();
           costs({ s, map, stats, list: l, changed, picture, picker });
         }),
-      simple &&
-        pools(l, map).length > 0 &&
-        btn("Optimoi pakkaukset", () => {
-          close();
-          packOptions();
-        }),
+      );
+      if (pools(l, map).length)
+        body.append(
+          btn("Optimoi pakkaukset", () => {
+            close();
+            packOptions();
+          }),
+        );
+    }
+    body.append(
       btn("Avaa kotivarasto", () => {
         close();
         pantry();
@@ -1354,8 +1455,8 @@ function shopping() {
         "tint",
         "share",
       ),
-    search(),
-    !simple && onboarding.banner(),
+    div("shop-searches", search(), mealSearch()),
+    onboarding.banner(),
     !simple && quickPicks(),
     !simple && daily().ideas(),
     undoRemoval?.list === l &&
@@ -1403,6 +1504,7 @@ function shopping() {
       cart.pending.length > 0 &&
         warning(cart.pending.length + " riviä odottaa valintaa"),
       btn("Tarkista ostokset", preview, "primary", "cart"),
+      hasRows(l) && deleteButton(null, true),
       !simple &&
         pools(l, map).length > 0 &&
         btn("Optimoi pakkaukset", packOptions),
@@ -1438,7 +1540,7 @@ function shopping() {
         ),
       ),
   );
-  const ready = !!(cart.lines.length || cart.pending.length);
+  const ready = hasRows(l);
   const dock =
     ready &&
     div(
@@ -1454,6 +1556,7 @@ function shopping() {
               : "Ostoslista",
         ),
       ),
+      deleteButton(null, true),
       btn("Tarkista ostokset", preview, "primary", "cart"),
     );
   return div("layout shop" + (s.compact ? " compact" : ""), left, right, dock);
@@ -1463,9 +1566,11 @@ function manageLists() {
     name = input(current().title, "Listan nimi");
   body.append(
     name,
+    nameWarning(s, name),
     actions(
       btn("Nimeä uudelleen", () => {
         check(name.value.trim());
+        if (current().title !== name.value.trim()) current().customTitle = true;
         current().title = name.value.trim();
         close();
         return changed();
@@ -1473,10 +1578,32 @@ function manageLists() {
       btn(
         "Uusi lista",
         () => {
-          s.lists.unshift(blankList());
-          s.current = 0;
-          close();
-          return changed();
+          const create = modal("Uusi lista"),
+            suggestion = suggestedTitle(s),
+            next = input(suggestion, "Uuden listan nimi");
+          next.maxLength = 120;
+
+          create.body.append(
+            field("Uuden listan nimi", next),
+            nameWarning(s, next),
+          );
+          create.foot.append(
+            btn("Peruuta", create.close, "plain"),
+            btn(
+              "Luo lista",
+              () => {
+                check(next.value.trim(), "Anna listalle nimi.");
+                const created = blankList(next.value.trim());
+                if (created.title !== suggestion) created.customTitle = true;
+                s.lists.unshift(created);
+                s.current = 0;
+                create.close();
+                close();
+                return changed();
+              },
+              "primary",
+            ),
+          );
         },
         "primary",
       ),
@@ -1624,9 +1751,9 @@ async function preview() {
   }
   function editLine(sources, originalCount) {
     const editor = modal("Muokkaa tuotetta");
-    editor.d.guard = () =>
+    editor.d.guard = async () =>
       (product === original && count === originalCount && !remember) ||
-      confirm("Hylätäänkö muutokset?");
+      (await ask("Hylätäänkö muutokset?"));
     const { row, group } = sources[0];
     const original = map.get(row.id);
     let product = original,
@@ -1660,7 +1787,7 @@ async function preview() {
         !row.confirmed
       ) {
         if (!remove && product !== original)
-          learnChoice(row.term, product, remember);
+          await learnChoice(row.term, product, remember);
         if (remove) {
           const before = clone(list);
           undoRemoval = null;
@@ -1852,7 +1979,7 @@ function groups() {
             ),
             star,
           ),
-          s.uiMode !== "simple" && cost,
+          s.uiMode === "advanced" && cost,
           el(
             "details",
             "meal-extra",
@@ -1906,7 +2033,7 @@ function groups() {
               ),
             ),
           ),
-          s.uiMode !== "simple" && !g.draft && mark,
+          s.uiMode === "advanced" && !g.draft && mark,
           split(
             step(
               batches,
@@ -1961,7 +2088,7 @@ function groups() {
         ),
       ),
     ];
-    if (s.uiMode === "simple")
+    if (s.uiMode !== "advanced")
       area.append(
         q,
         el(
@@ -2037,9 +2164,9 @@ function importRecipe() {
       const old = s.templates.findIndex((g) => g.url === u);
       if (
         old >= 0 &&
-        confirm(
+        (await ask(
           "Resepti on jo tallennettu. Avaa se? Valitse Peruuta, jos haluat tehdä kopion.",
-        )
+        ))
       ) {
         close();
         return edit(s.templates[old], "template", old);
@@ -2552,7 +2679,7 @@ function edit(original, mode = "new", idx = -1, copyConfirmed = false) {
       }),
     ),
   );
-  function commit(draft, addNow = false) {
+  async function commit(draft, addNow = false) {
     locate();
     g.name = name.value.trim();
     g.category = category.value.trim();
@@ -2568,11 +2695,11 @@ function edit(original, mode = "new", idx = -1, copyConfirmed = false) {
       idx < 0 && !copyConfirmed && duplicateMeal(g, s.templates);
     if (
       duplicate &&
-      !confirm(
+      !(await ask(
         "Samankaltainen ryhmä on jo tallennettu · " +
           duplicate.name +
           ". Tallennetaanko myös tämä?",
-      )
+      ))
     )
       return;
     g.draft = draft;
@@ -2583,7 +2710,7 @@ function edit(original, mode = "new", idx = -1, copyConfirmed = false) {
         row.term === term &&
         row.status !== "omit"
       )
-        learnChoice(term, p, remember);
+        await learnChoice(term, p, remember);
     if (mode === "copy") current().groups[idx] = g;
     else if (idx < 0) s.templates.push(g);
     else s.templates[idx] = g;
@@ -2607,8 +2734,8 @@ function edit(original, mode = "new", idx = -1, copyConfirmed = false) {
       foot.append(
         btn(
           "Poista",
-          () => {
-            if (confirm("Poistetaanko ryhmä?")) {
+          async () => {
+            if (await ask("Poistetaanko ryhmä?")) {
               locate();
               removeEntry(s.templates, idx, "Ryhmä poistettu");
               close();
@@ -2710,11 +2837,11 @@ function settings() {
         if (!result.replacement) return importPersonal(result);
         const updated = result.replacement;
         if (
-          !confirm(
+          !(await ask(
             "Ota käyttöön " +
               updated.products.length +
               " tuotetta? Nykyinen luettelo tallennetaan palautusta varten.",
-          )
+          ))
         )
           return;
         const quotes = archivePrices(s, c, updated);
@@ -2734,7 +2861,7 @@ function settings() {
   const undo = async () => {
     const old = await db.get("previousCatalogue");
     check(old, "Ei edellistä luetteloa.");
-    if (confirm("Palautetaanko edellinen luettelo?")) {
+    if (await ask("Palautetaanko edellinen luettelo?")) {
       await db.put({ previousCatalogue: c, catalogue: old });
       c = old;
       family.changed(true);
@@ -2872,7 +2999,7 @@ function settings() {
       "Käyttöliittymä",
       select(
         { advanced: "Monipuolinen", simple: "Yksinkertainen" },
-        s.uiMode || "advanced",
+        s.uiMode || "simple",
         (v) => {
           s.uiMode = v;
           return changed();
@@ -3027,7 +3154,7 @@ function settings() {
   const last = onboarding.exportedAt();
   const top = div(
     "setup-card stack tight",
-    split(title("Asetukset"), bold("33.0")),
+    split(title("Asetukset"), bold("34.0")),
     bold(s.pickup || "Valitse noutomyymälä"),
     note(
       index.length +
@@ -3177,7 +3304,10 @@ function restore(incoming) {
       btn(
         label,
         async () => {
-          if (mode === "replace" && !confirm("Korvataanko nykyiset tiedot?"))
+          if (
+            mode === "replace" &&
+            !(await ask("Korvataanko nykyiset tiedot?"))
+          )
             return;
           const state = merge(s, incoming, mode);
           if (rooms.length) {
@@ -3187,17 +3317,17 @@ function restore(incoming) {
               "Lopeta tai irrota jako ennen palautusta.",
             );
             if (
-              !confirm(
+              !(await ask(
                 "Palautus irrottaa tämän laitteen yhteisestä listasta. Jatketaanko?",
-              )
+              ))
             )
               return;
           }
           if (family.config) {
             if (
-              !confirm(
+              !(await ask(
                 "Palautus muuttaa myös perheen jaettuja tietoja. Jatketaanko?",
-              )
+              ))
             )
               return;
             identify(state);
@@ -3790,13 +3920,13 @@ function packOptions() {
       foot.append(
         btn(
           "Käytä kaikkia valintoja",
-          () => {
+          async () => {
             check(
               plans.every((e) => e.plan),
               "Valitse pakkaukset jokaiselle tuotteelle.",
             );
             if (
-              confirm(
+              await ask(
                 "Siirretäänkö kaikki ehdotetut pakkaukset erillisiksi ostosriveiksi?",
               )
             )
@@ -3924,7 +4054,7 @@ function weekView() {
           }),
         ),
       );
-    if (s.uiMode !== "simple" && week[day]?.length)
+    if (s.uiMode === "advanced" && week[day]?.length)
       box.append(nutritionView(s, week[day], map));
     daysView.append(box);
   }
@@ -3980,7 +4110,7 @@ function weekView() {
     ),
   ];
   const weeklyDetails =
-    s.uiMode === "simple"
+    s.uiMode !== "advanced"
       ? [
           el(
             "details",
@@ -4021,10 +4151,10 @@ function weekView() {
             body.append(
               btn(
                 stamp(first) + " – " + stamp(from[6]) + " " + first.slice(0, 4),
-                () => {
+                async () => {
                   if (
                     days.some((d) => week[d]?.length) &&
-                    !confirm("Korvataanko tämän viikon ateriat?")
+                    !(await ask("Korvataanko tämän viikon ateriat?"))
                   )
                     return;
                   const previous = clone(week);
@@ -4406,7 +4536,7 @@ function shareDialog(invite = "") {
         choose(".ostoslist,.json", async (f) => {
           check(f.size <= 1000000);
           const list = unpackList(await f.text());
-          if (!confirm("Tuo omaksi listaksi · " + list.title + "?")) return;
+          if (!(await ask("Tuo omaksi listaksi · " + list.title + "?"))) return;
           s.lists.unshift(list);
           s.current = 0;
           tab = 0;
@@ -4507,13 +4637,13 @@ function shareDialog(invite = "") {
     const disconnect = async (remove) => {
       check(!syncing, "Odota synkronoinnin päättymistä.");
       if (
-        !confirm(
+        !(await ask(
           remove
             ? "Peru kutsu ja poista palvelinkopio kaikilta? Paikalliset kopiot säilyvät."
             : shared.owner
               ? "Irrotuksen jälkeen et voi enää poistaa palvelinkopiota. Jatketaanko?"
               : "Irrotetaanko tämä laite?",
-        )
+        ))
       )
         return;
       syncing = true;
@@ -4552,11 +4682,11 @@ function shareDialog(invite = "") {
     }
     if (!join) {
       if (
-        !confirm(
+        !(await ask(
           "Jaetaanko " +
             current().title +
             " ja valitut lisätiedot? Myös tulevat muutokset jaetaan.",
-        )
+        ))
       )
         return;
       session.owner = secret();
@@ -4584,11 +4714,11 @@ function shareDialog(invite = "") {
         if (session.scope.length) {
           const fields = session.scope.map((k) => scopes[k]).join(", ");
           if (
-            !confirm(
+            !(await ask(
               "Yhdistetäänkö ja jaetaanko myös tämän laitteen tiedot? " +
                 fields +
                 ". Myös tulevat muutokset jaetaan molempiin suuntiin. Ristiriidassa kutsun tiedot ovat ensisijaisia. Peruuta, jos et halua jakaa näitä tietoja.",
-            )
+            ))
           )
             return;
           const merged = reconcile(

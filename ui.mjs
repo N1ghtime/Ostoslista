@@ -212,10 +212,11 @@ export function modal(name) {
   ) {
     let dirty = false;
     d.addEventListener("input", () => (dirty = true));
-    d.guard = () => !dirty || confirm("Hylätäänkö tallentamattomat muutokset?");
+    d.guard = async () =>
+      !dirty || (await ask("Hylätäänkö tallentamattomat muutokset?"));
   }
-  d.requestDismiss = () => {
-    if (!d.guard || d.guard()) close();
+  d.requestDismiss = async () => {
+    if (!d.guard || (await d.guard())) close();
   };
   d.oncancel = (e) => {
     e.preventDefault();
@@ -249,6 +250,38 @@ export function modal(name) {
   d.showModal();
   armBack();
   return { body, foot, close, d };
+}
+// Browser confirmation boxes always add the page origin. Use the same
+// accessible, back-button-aware dialog as the rest of the app.
+export function ask(
+  message,
+  accept = "Vahvista",
+  heading = "Vahvista toiminto",
+  danger = false,
+) {
+  return new Promise((resolve) => {
+    const { d, body, foot, close } = modal(heading);
+    d.classList.add("verification");
+    const text = el("p", "", message);
+    text.id = "question-" + crypto.randomUUID();
+    d.setAttribute("aria-describedby", text.id);
+    body.append(text);
+    const cancel = btn("Peruuta", close, "plain");
+    let accepted = false;
+    foot.append(
+      cancel,
+      btn(
+        accept,
+        () => {
+          accepted = true;
+          close();
+        },
+        danger ? "danger" : "primary",
+      ),
+    );
+    d.addEventListener("close", () => resolve(accepted), { once: true });
+    cancel.focus({ preventScroll: true });
+  });
 }
 export const tile = (pic, name, sub, fn, tail = icon("next")) => {
   const b = btn("", fn, "tile");

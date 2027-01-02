@@ -32,7 +32,7 @@ export async function setup(db, newUser, render, settings, exportData, scan) {
       }),
       title("2. Kokoa ostoslista"),
       note(
-        "Hae tuotteita nimellä tai lue käsinkirjoitettu lista kameralla. Tarkista määrät ja valitse puuttuvat tuotteet. Muista valinta tallentaa suosikkisi.",
+        "Hae tuotteita ja tallennettuja aterioita listan yläreunasta tai lue käsinkirjoitettu lista kameralla. Tarkista määrät ja valitse puuttuvat tuotteet. Muista valinta tallentaa suosikkisi.",
       ),
       btn("Lue kuva", () => {
         close();
@@ -144,6 +144,7 @@ export async function setup(db, newUser, render, settings, exportData, scan) {
       "details",
       "",
       el("summary", "", "Päivityshistoria"),
+      note("34 · Listapohjan valinnat, viikkonimet ja ateriahaku"),
       note("33 · Vahvistetut ostokset listapohjaksi"),
       note("32 · Ostettujen tuotteiden ja määrien muokkaus"),
       note("31 · Ostosten vahvistaminen ja listan poistaminen"),
@@ -160,7 +161,7 @@ export async function setup(db, newUser, render, settings, exportData, scan) {
     );
     return div(
       "panel stack tight",
-      title("Ostoslista 33.0"),
+      title("Ostoslista 34.0"),
       el("p", "muted network", connectionLabel()),
       cache,
       storage,

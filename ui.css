@@ -192,7 +192,7 @@ a.button.primary {
     height: 64px;
     width: 64px;
   }
-  .shop .panel:first-child .search {
+  .shop .panel:first-child .shop-searches {
     position: sticky;
     top: 6px;
     z-index: 1;
@@ -989,7 +989,7 @@ dialog footer > b {
   top: 76px;
   z-index: 1;
 }
-.shop .panel:first-child .search {
+.shop .panel:first-child .shop-searches {
   position: sticky;
   top: 4px;
   z-index: 1;
@@ -1551,5 +1551,113 @@ dialog.short-view[open] {
   }
   .purchase-controls {
     gap: 2px;
+  }
+}
+
+.shop-searches {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  border-radius: 15px;
+}
+.shop-searches .search {
+  padding: 0 6px 0 0;
+  gap: 0;
+  min-width: 0;
+}
+.shop-searches .search .icon {
+  padding: 0;
+  min-width: 38px;
+  width: 38px;
+  min-height: 44px;
+}
+.shop-searches .search input {
+  min-width: 0;
+  width: 100%;
+  padding: 12px 0;
+  font-size: 16px;
+}
+.shop-searches input::placeholder {
+  font-size: clamp(13px, 3.8vw, 16px);
+  opacity: 1;
+  color: var(--muted);
+}
+.meal-search .results .tile {
+  padding-block: 10px;
+  border-bottom: 1px solid var(--line);
+}
+dialog.verification {
+  width: min(440px, 94vw);
+  height: fit-content;
+  max-height: 90dvh;
+  margin: auto;
+  border-radius: 18px;
+}
+.verification p {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.archive-row {
+  border-bottom: 1px solid var(--line);
+  padding-block: 6px;
+  flex-wrap: nowrap;
+}
+.archive-row .check {
+  overflow-wrap: anywhere;
+  min-height: 44px;
+}
+.archive-row input[type="checkbox"] {
+  flex-shrink: 0;
+}
+.archive-row.excluded .step {
+  opacity: 0.55;
+}
+@media (max-width: 740px) {
+  .shop-summary:has(.clear-list) > :is(.primary, .clear-list) {
+    display: none;
+  }
+  .checkout > button {
+    padding-inline: 8px;
+    font-size: 0.88rem;
+    line-height: 1.2;
+  }
+  .checkout > .grow {
+    font-size: 0.85rem;
+  }
+  .checkout .primary svg {
+    display: none;
+  }
+  .checkout {
+    padding-inline: 10px;
+    gap: 4px;
+  }
+}
+@media (max-width: 390px) {
+  .shop-searches .search .icon {
+    min-width: 31px;
+    width: 31px;
+  }
+  .shop-searches .search .icon svg {
+    width: 17px;
+  }
+  .checkout .grow p {
+    display: none;
+  }
+}
+@media (max-width: 345px) {
+  .shop-searches {
+    gap: 4px;
+  }
+  .shop-searches .search {
+    padding-right: 2px;
+  }
+  .shop-searches input::placeholder {
+    font-size: 12px;
+  }
+  .checkout .grow {
+    display: none;
+  }
+  .checkout button {
+    flex: 1;
   }
 }

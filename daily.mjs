@@ -1,3 +1,4 @@
+import { ask } from "./ui.mjs";
 import { aisle, sectionOrder, expandOrder } from "./views.mjs";
 import { familyOf, cost } from "./personal.mjs";
 import { check, dateOK, macros } from "./data.mjs";
@@ -387,7 +388,7 @@ export function everyday({
     foot.append(
       undo,
       btn("Tyhjennä merkinnät", async () => {
-        if (done.size && confirm("Tyhjennetäänkö keräysmerkinnät?")) {
+        if (done.size && (await ask("Tyhjennetäänkö keräysmerkinnät?"))) {
           done.clear();
           list.checked = [];
           delete list.collectedBy;
@@ -590,8 +591,8 @@ export function costs({ s, list, map, stats, changed, picture, picker }) {
             picture(o.product),
             o.count + " × " + o.product.name,
             quote(o.product, s.store) + " · Säästö " + euro(o.saved),
-            () => {
-              if (!confirm("Vaihda tuote tällä listalla?")) return;
+            async () => {
+              if (!(await ask("Vaihda tuote tällä listalla?"))) return;
               const prev = structuredClone(list);
               updateReviewed(
                 list,
@@ -714,7 +715,7 @@ export function costs({ s, list, map, stats, changed, picture, picker }) {
             (r.paid == null ? "Ei summaa" : euro(r.paid)),
         ),
         btn("Poista kirjaus", async () => {
-          if (!confirm("Poistetaanko kirjaus?")) return;
+          if (!(await ask("Poistetaanko kirjaus?"))) return;
           s.receipts.splice(s.receipts.indexOf(r), 1);
           close();
           await changed();

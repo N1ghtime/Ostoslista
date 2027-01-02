@@ -1,3 +1,4 @@
+import { ask } from "./ui.mjs";
 import {
   btn,
   modal,
@@ -375,5 +376,6 @@ export function cameraView(start, install) {
       "Tunnista · " + pages.length + " sivu" + (pages.length === 1 ? "" : "a");
     foot.append(go);
   }
-  d.guard = () => !pages.length || confirm("Hylätäänkö valitut kuvat?");
+  d.guard = async () =>
+    !pages.length || (await ask("Hylätäänkö valitut kuvat?"));
 }

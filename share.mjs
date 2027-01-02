@@ -48,6 +48,7 @@ export function portable(list) {
     );
   const clean = {
     title: list.title,
+    ...(list.customTitle === true ? { customTitle: true } : {}),
     ...(list.checked ? { checked: [...list.checked] } : {}),
     items: list.items.map(item),
     groups: list.groups.map((g) => ({
@@ -255,6 +256,8 @@ export function reconcile(base, mine, remote) {
     items: entries(a.items, b.items, c.items, item),
     groups: entries(a.groups, b.groups, c.groups, group),
   };
+  const named = list.title === c.title ? c : b;
+  if (named.customTitle) list.customTitle = true;
   if (a.checked || b.checked || c.checked)
     list.checked = entries(a.checked, b.checked, c.checked, (x) => x);
   for (const id of list.checked || []) {
@@ -327,6 +330,7 @@ export function receive(state, list, next) {
     groups: groups(next.list.groups, list.groups),
   });
   if (!list.items.length && !list.groups.length) delete list.checkout;
+  if (!next.list.customTitle) delete list.customTitle;
   if (!next.list.checked) delete list.checked;
   if (!next.list.collectedBy) delete list.collectedBy;
 }

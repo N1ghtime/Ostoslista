@@ -22,10 +22,10 @@ const topics = [
   [
     "Ostoslista",
     "list",
-    "Napauta hakukenttää kirjoittaaksesi tai selaa tuotteita pluspainikkeesta. Rajaa hakua kohdasta Osastot ja suodattimet. Napauta tuotetta. Valitse määrä ja paina Lisää tai pyyhkäise oikealle. Palaa listalle painamalla Valmis. Muuta valintaa napauttamalla tuotteen nimeä.",
+    "Napauta hakukenttää kirjoittaaksesi tai suurennuslasia selataksesi ilman näppäimistöä. Hae aterioita -haulla löydät tallennetut ateriat myös ainesosan nimellä. Rajaa hakua kohdasta Osastot ja suodattimet. Napauta tuotetta. Valitse määrä ja paina Lisää tai pyyhkäise oikealle. Palaa listalle painamalla Valmis. Muuta valintaa napauttamalla tuotteen nimeä.",
     "−   2   +   →   Lisää",
     "Miten poistan tuotteen?",
-    "Pyyhkäise vasemmalle tai paina rivin rastia. Kumoa palauttaa viimeksi poistetun rivin.",
+    "Pyyhkäise vasemmalle tai paina rivin rastia. Kumoa palauttaa viimeksi poistetun rivin. Tyhjennä lista poistaa vahvistuksen jälkeen kaikki rivit myös jaetulta listalta. Se ei lisää ostoksia historiaan tai arkistoon.",
   ],
   [
     "Käsialantunnistus",
@@ -99,7 +99,7 @@ const topics = [
   [
     "Mitä uutta?",
     "star",
-    "Versiossa 33.0 arkistoon ja ostohistoriaan tallentuvat samat vahvistamasi tuotteet ja määrät. Kun valitset Käytä pohjana, saat kopion korjatusta ostoslistasta.",
+    "Versiossa 34.0 voit valita arkistopohjan tuotteet ja määrät ennen uuden listan luontia. Hae aterioita löytyy tuotehaun vierestä. Tyhjennä lista poistaa sisällön ilman arkistointia tai ostokirjausta. Uuden listan nimessä näkyvät viikon numero ja vuosi. Tyhjän listan oletusnimi päivittyy viikon vaihtuessa. Samannimiset arkistopohjat eivät korvaa toisiaan.",
     "Listan toiminnot → Ostokset tehty → Vahvista ostokset",
     "Miten saan päivityksen?",
     "Avaa sovellus verkossa ja valitse Päivitä sovellus, kun uusi versio on valmis. Tallenna ensin keskeneräiset muutokset.",
@@ -119,7 +119,7 @@ const topics = [
     "Palaa tilauksen jälkeen sovellukseen ja valitse Ostokset tehty. Voit nimetä pohjan ennen vahvistamista. Jos avasit ostoskorin Avaa S-kaupassa -linkistä, tarkista ostetut tuotteet ja määrät tilauksesta. Korjatut tuotteet ja määrät tallentuvat sekä listapohjaan että ostohistoriaan. Aterioiden ainekset näkyvät pohjassa ostettuina pakkauksina. Perhetilassa arkisto jaetaan listojen mukana.",
     "Listan toiminnot → Arkistoidut listat → Käytä pohjana",
     "Muuttuuko alkuperäinen pohja?",
-    "Saat muokattavan kopion ilman keräysmerkintöjä. Jos nykyisellä listalla on tuotteita, kopio avautuu erillisenä listana. Arkistointi ei kirjaa kuluja.",
+    "Valitse tuotteet, säädä määrät painikkeilla − ja + ja valitse Käytä pohjana. Saat oman kopion ilman keräysmerkintöjä. Jos nykyisellä listalla on tuotteita, kopio avautuu erillisenä listana. Arkistointi ei kirjaa kuluja.",
   ],
 ];
 export function helpTopic(context, tab) {
