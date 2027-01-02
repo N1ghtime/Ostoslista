@@ -2,6 +2,13 @@
 
 Open [Ostoslista](https://n1ghtime.github.io/Ostoslista/) in a permitted current Chrome or Edge profile. No install or sign-in is required. The public app uses separate Cloudflare Workers for recipe links and optional shared lists. The local PC edition uses its own reader. These are separate browser origins and have separate local data. Back up before changing devices, origins or profiles.
 
+## Version 34.0 — start and reuse lists
+
+- Search for products or saved meals at the top of the list. Tap a meal to add a copy. Both layouts support this. **Yksinkertainen** is the default unless you have saved a layout.
+- Under **Arkistoidut listat**, open a template, choose products, adjust pack counts and the new name, then select **Käytä pohjana**. Closing the preview discards edits. An existing nonempty list stays available. A changed quantity that cannot be split across all meal batches becomes a separate product.
+- **Tyhjennä lista** asks for confirmation, then removes all contents and any checkout for the list. It keeps the list and its sharing connection. This also clears it for linked devices. It creates no archive or purchase history.
+- **Uusi lista** suggests the local ISO week and two-digit week-year, e.g. **Lista - 1/27**. Names already in the archive or in use get a numeric suffix. An inline warning allows duplicate archive names. Only empty lists with default names roll over automatically.
+
 ## Version 33.0 — reuse the corrected purchase
 
 After opening the basket with **Avaa S-kaupassa**, return to **Ostokset tehty** and compare **Ostetut tuotteet** with your S-kaupat order. Adjust quantities with − and +, choose **Vaihda** to substitute a product, **Poista** to remove it or **Kumoa** to restore it. **Lisää tuote** opens the catalogue. Selecting a product already included adds to its quantity.
@@ -21,7 +28,7 @@ Use **+ → Osastot ja suodattimet** to browse a department without opening the 
 
 Shopping lists, in-store mode and checkout use the same Finnish department names. Local rules use the catalogue category first and the product name as a fallback. Ambiguous names can land in a different department from the store. Existing custom aisle positions carry over to the new groups.
 
-Under **Asetukset → Ulkoasu**, choose **Monipuolinen** (default) or **Yksinkertainen** for fewer shortcuts and details. In the simpler view the list menu still offers cost and pantry tools and the Ateriat tab has the recipe tools. Choose **Valkoinen · musta teksti** for black on white independently of the layout. These preferences are local to the browser and included in settings backups.
+Under **Asetukset → Ulkoasu**, choose **Monipuolinen** or **Yksinkertainen** (default) for fewer shortcuts and details. In the simpler view the list menu still offers cost and pantry tools and the Ateriat tab has the recipe tools. Choose **Valkoinen · musta teksti** for black on white independently of the layout. These preferences are local to the browser and included in settings backups.
 
 ## Version 29.0 — archive a completed shopping list
 

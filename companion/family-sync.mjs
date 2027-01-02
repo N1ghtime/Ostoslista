@@ -1,3 +1,4 @@
+import { ask } from "./ui.mjs";
 import { check } from "./data.mjs";
 import { secret } from "./share.mjs";
 import {
@@ -132,7 +133,7 @@ export class FamilySync {
         let data = doc.data;
         if (mergeLocal && scope.history)
           check(
-            confirm(
+            await ask(
               "Perhe jakaa ostohistorian. Yhdistetäänkö myös tämän laitteen aiempi ostohistoria?",
             ),
             "Liittyminen peruttu. Pyydä uusi kutsu.",

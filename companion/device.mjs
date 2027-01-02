@@ -1,3 +1,4 @@
+import { ask } from "./ui.mjs";
 import { correctedReading, scanCount } from "./dictionary.mjs";
 import { spellingKey } from "./handwriting.mjs";
 import { database } from "./data.mjs";
@@ -102,7 +103,7 @@ export async function recognize(jobs, s, index, map, done, pick) {
   body.append(p, bar);
   const data = { out: [] },
     originals = el("details", "", el("summary", "", "Näytä alkuperäinen kuva"));
-  d.guard = () => confirm("Keskeytetäänkö tunnistus?");
+  d.guard = async () => await ask("Keskeytetäänkö tunnistus?");
   try {
     for (const [i, job] of jobs.entries()) {
       const file = await job();
@@ -163,7 +164,7 @@ export async function recognize(jobs, s, index, map, done, pick) {
   }
   if (!d.open) return;
   bar.remove();
-  d.guard = () => confirm("Hylätäänkö tunnistuksen tulokset?");
+  d.guard = async () => await ask("Hylätäänkö tunnistuksen tulokset?");
   const seen = new Set(
     totals(s.lists[s.current], map)
       .lines.map((x) => x.id)
@@ -554,7 +555,9 @@ export async function samplesView() {
       btn(
         "Poista kaikki näytteet",
         async () => {
-          if (confirm("Poistetaanko kaikki paikalliset rivikuvat pysyvästi?")) {
+          if (
+            await ask("Poistetaanko kaikki paikalliset rivikuvat pysyvästi?")
+          ) {
             await db.put({ samples: [] });
             close();
           }

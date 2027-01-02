@@ -18,7 +18,7 @@ async function device() {
     serviceWorkers: "block",
   });
   p.setDefaultTimeout(7500);
-  p.on("dialog", (d) => d.accept());
+
   p.on("pageerror", (e) => errors.push(e.message));
   await p.route(root + "**", (route) => {
     const file =
@@ -94,6 +94,7 @@ try {
   await a.getByText("Jaa myös muita tietoja").click();
   await a.getByLabel("Kotivaraston määrät").check();
   await click(a, "Aloita jako");
+  await click(a, "Vahvista");
   const url = await a
     .getByPlaceholder("Kutsulinkki", { exact: true })
     .inputValue();
@@ -101,6 +102,7 @@ try {
   await b.goto(url);
   await b.getByPlaceholder("Laitteen nimi").fill("Puhelin 2");
   await click(b, "Liity listalle");
+  await click(b, "Vahvista");
   await b.locator("main .row").first().waitFor();
   await a.context().setOffline(true);
   await b.context().setOffline(true);
@@ -138,8 +140,10 @@ try {
   await click(a, "Listan toiminnot");
   await click(a, "Hallitse listoja");
   await click(a, "Uusi lista");
+  await click(a, "Luo lista");
   await click(a, "Jaa lista");
   await click(a, "Aloita jako");
+  await click(a, "Vahvista");
   await a.getByPlaceholder("Kutsulinkki", { exact: true }).waitFor();
   assert.equal(server.size, 2);
   await click(a, "Sulje");
@@ -148,6 +152,7 @@ try {
   await click(a, "Jaa lista");
   await a.getByText("Jaot · 2").waitFor();
   await click(a, "Lopeta jako");
+  await click(a, "Vahvista");
   await a.locator("dialog[open]").waitFor({ state: "hidden" });
   assert.equal(server.size, 1);
   assert.deepEqual(errors, []);

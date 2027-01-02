@@ -8,7 +8,14 @@ import {
   grantHash,
   newDevice,
 } from "../companion/family-wire.mjs";
-import { initial, blankList } from "../companion/data.mjs";
+import {
+  initial,
+  blankList,
+  weekTitle,
+  suggestedTitle,
+  refreshTitles,
+  archivedName,
+} from "../companion/data.mjs";
 import { secret } from "../companion/share.mjs";
 import { personal, updateHistory } from "../companion/personal.mjs";
 import { productRow, totals } from "../companion/shop.mjs";
@@ -175,6 +182,8 @@ test("Encrypted catalogue resumes an interrupted upload and download and reuses 
 
 import {
   archiveList,
+  archiveChoices,
+  clearList,
   putPurchase,
   useArchive,
   checkoutLines,
@@ -441,4 +450,96 @@ test("Corrected purchase becomes the reusable archive and shares independently o
       .quantity,
     5,
   );
+});
+
+test("ISO week titles use local dates and keep nonempty and custom names", () => {
+  const jan = new Date(2027, 0, 4, 0, 1);
+  assert.equal(weekTitle(new Date(2027, 0, 3, 23, 59)), "Lista - 53/26");
+  assert.equal(weekTitle(jan), "Lista - 1/27");
+  assert.equal(weekTitle(new Date(2029, 11, 31)), "Lista - 1/30");
+  const s = initial();
+  s.archives = [{ title: "Lista - 1/27" }];
+  assert.ok(archivedName(s, " lista - 1/27 "));
+  const old = blankList("Lista - 53/26");
+  old.items.push(productRow(product));
+  s.lists = [
+    old,
+    blankList("Ostoslista"),
+    blankList("Viikonloppu"),
+    blankList("Lista - 53/26 (2)"),
+    { ...blankList("Lista - 45/25"), customTitle: true },
+  ];
+  assert.ok(refreshTitles(s, jan));
+  assert.deepEqual(
+    s.lists.map((l) => l.title),
+    [
+      "Lista - 53/26",
+      "Lista - 1/27 (2)",
+      "Viikonloppu",
+      "Lista - 1/27 (3)",
+      "Lista - 45/25",
+    ],
+  );
+  assert.equal(refreshTitles(s, jan), false);
+  assert.equal(suggestedTitle(s, null, jan), "Lista - 1/27 (4)");
+});
+
+test("Archive selection changes products and pack totals only in the new list", () => {
+  const s = initial(),
+    map = new Map([[product.sokId, product]]);
+  s.lists[0].items.push(productRow(product, 2));
+  s.lists[0].groups.push({
+    name: "Ateria",
+    icon: "🍝",
+    servings: 1,
+    base: 1,
+    batches: 3,
+    parts: [productRow(product, 2)],
+  });
+  const archived = archiveList(s, map, weekTitle());
+  assert.equal(archived.lists[0].title, weekTitle() + " (2)");
+  const entry = archived.archives[0],
+    saved = structuredClone(entry);
+  const choices = archiveChoices(entry, map);
+  assert.deepEqual(
+    choices.map((c) => c.count),
+    [2, 6],
+  );
+  choices[0].included = false;
+  choices[1].count = 4;
+  const copy = useArchive(archived, entry.id, choices, "Oma");
+  assert.equal(copy.lists[0].title, "Oma");
+  assert.equal(copy.lists[0].groups.length, 0);
+  assert.deepEqual(copy.lists[0].items, [productRow(product, 4)]);
+  choices[1].count = 9;
+  const more = useArchive(copy, entry.id, choices);
+  assert.equal(more.current, 1);
+  assert.equal(totals(more.lists[1], map).lines[0].count, 9);
+  choices[1].included = false;
+  assert.throws(() => useArchive(archived, entry.id, choices));
+  assert.deepEqual(entry, saved);
+});
+
+test("Clear keeps shared list identity, title and siblings and discards checkout without recording it", () => {
+  const s = initial();
+  identify(s);
+  const list = s.lists[0];
+  list.items.push(productRow(product, 2));
+  list.checkout = [
+    { id: product.sokId, count: 2, name: product.name, ean: "" },
+  ];
+  list.checked = [product.sokId];
+  s.lists.push(blankList("Other"));
+  const next = clearList(s);
+  assert.equal(next.lists.length, 2);
+  assert.equal(next.lists[0].uid, list.uid);
+  assert.equal(next.lists[0].title, list.title);
+  assert.notEqual(next.lists[0].batchId, list.batchId);
+  assert.equal(next.lists[0].items.length, 0);
+  assert.equal(next.lists[0].checkout, undefined);
+  assert.equal(next.lists[0].checked, undefined);
+  assert.equal(next.lists[1], s.lists[1]);
+  assert.deepEqual(next.history, s.history);
+  assert.deepEqual(next.archives, s.archives);
+  assert.equal(list.items.length, 1);
 });

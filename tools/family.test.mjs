@@ -20,7 +20,7 @@ async function device(width = 390) {
     serviceWorkers: "block",
   });
   p.setDefaultTimeout(18000);
-  p.on("dialog", (d) => d.accept());
+
   p.on("pageerror", (e) => {
     console.error(e.message);
     errors.push(e.message);
@@ -89,6 +89,7 @@ try {
   await click(a, "Luo uusi perhe");
   await a.getByPlaceholder("Laitteen nimi").fill("Tietokone");
   await click(a, "Aloita synkronointi");
+  await click(a, "Vahvista");
   await ready(a);
   for (const [p, name] of [
     [b, "Puhelin A"],
@@ -106,6 +107,7 @@ try {
     await p.getByPlaceholder("Laitteen nimi").fill(name);
     assert.equal(p.url(), root);
     await click(p, "Yhdistä laite");
+    await click(p, "Vahvista");
     await click(p, "Valmis");
     await rows(p, 1);
     await ready(p);
@@ -136,6 +138,7 @@ try {
   await rows(c, 3);
   await lists(b);
   await click(b, "Uusi lista");
+  await click(b, "Luo lista");
   await lists(b);
   await b.getByPlaceholder("Listan nimi").fill("Synkkatesti");
   await click(b, "Nimeä uudelleen");
@@ -147,6 +150,7 @@ try {
     .click();
   await lists(c);
   await click(c, "Poista lista");
+  await c.locator(".verification .danger").click();
   await rows(b, 3);
   console.log("Live collection and list creation/removal passed");
   for (const p of [b, c]) {
@@ -268,10 +272,18 @@ try {
   await c.getByText(/Arkisto on tyhjä/).waitFor();
   await click(c, "Sulje");
   await rows(c, 4);
-  console.log("Archived list synced, reused independently and removed");
+  await click(c, "Tyhjennä lista");
+  await c.locator(".verification .danger").click();
+  await rows(c, 0);
+  await rows(a, 0);
+  await rows(b, 4);
+  console.log(
+    "Archived list synced, reused independently and removed. Clear synced only the selected list.",
+  );
 
   await dashboard(a);
   await click(a, "Poista laite");
+  await click(a, "Vahvista");
   await b.waitForSelector("#family-status[data-state=error]");
   await a.getByText("Palautus ja yhteyden poisto", { exact: true }).click();
   a.holdPoll = Promise.withResolvers();
@@ -279,6 +291,7 @@ try {
   await click(a, "Päivitä nyt");
   await a.holdPoll.promise;
   await click(a, "Poista perhe");
+  await click(a, "Vahvista");
   await a
     .locator("dialog[open]")
     .getByText("Yhteyttä poistetaan…", { exact: true })

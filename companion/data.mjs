@@ -7,7 +7,46 @@ const label = (s) => typeof s === "string" && s.trim() && s.length <= 4096;
 const id = (v) => typeof v === "string" && /^\d{1,18}$/.test(v);
 const integer = (v) => Number.isSafeInteger(v) && v > 0;
 const qty = (v) => integer(v) && v <= 999;
-export const blankList = (title = "Ostoslista") => ({
+// Use local calendar days, then UTC arithmetic to avoid DST offsets.
+// The Thursday of an ISO week always belongs to its ISO week-year.
+export function weekTitle(today = new Date()) {
+  const d = new Date(
+    Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()),
+  );
+  d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7));
+  const year = d.getUTCFullYear();
+  const week = 1 + Math.floor((d - Date.UTC(year, 0, 1)) / 604800000);
+  return "Lista - " + week + "/" + String(year).slice(-2);
+}
+const titleKey = (name) => name.trim().normalize().toLocaleLowerCase("fi");
+export const archivedName = (state, name) =>
+  state.archives?.some((e) => titleKey(e.title) === titleKey(name)) ?? false;
+
+export function suggestedTitle(state, skip, today = new Date()) {
+  const base = weekTitle(today);
+  const taken = new Set(
+    [...(state.archives || []), ...state.lists.filter((l) => l !== skip)].map(
+      (l) => titleKey(l.title),
+    ),
+  );
+  let name = base;
+  for (let n = 2; taken.has(titleKey(name)); n++) name = base + " (" + n + ")";
+  return name;
+}
+export function refreshTitles(state, today = new Date()) {
+  const base = weekTitle(today);
+  let changed = false;
+  for (const list of state.lists) {
+    if (list.customTitle || list.items.length || list.groups.length) continue;
+    const auto = /^(Lista - \d{1,2}\/\d{2})(?: \(\d+\))?$/.exec(list.title);
+    if (list.title !== "Ostoslista" && (!auto || auto[1] === base)) continue;
+    list.title = suggestedTitle(state, list, today);
+    changed = true;
+  }
+  return changed;
+}
+
+export const blankList = (title = weekTitle()) => ({
   title,
   items: [],
   groups: [],
@@ -425,6 +464,7 @@ export function validate(state) {
   if (state.theme)
     check(["auto", "dark", "light", "white"].includes(state.theme));
   function validateList(l) {
+    if (l.customTitle != null) check(typeof l.customTitle === "boolean");
     check(label(l.title) && Array.isArray(l.items) && Array.isArray(l.groups));
     l.groups.forEach(group);
     l.items.forEach(row);

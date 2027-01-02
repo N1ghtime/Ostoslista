@@ -34,12 +34,27 @@ try {
       await section.locator(":scope > summary").click();
   };
   const modal = () => page.locator("dialog[open]").last();
+  const remember = page
+    .locator("dialog.verification[open]")
+    .filter({ hasText: "Muistetaanko valinta" });
+  await page.addLocatorHandler(remember, () => press("Peruuta", remember));
   const shot = (name) => page.screenshot({ path: "build/" + name + ".png" });
   try {
     await page.goto("http://127.0.0.1:4176/");
     await page.waitForSelector("h1");
     await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
     await page.reload();
+    async function checkMenu() {
+      await press("Listan toiminnot");
+      assert.doesNotMatch(await modal().innerText(), /false|undefined|null/);
+      await press("Sulje", modal());
+    }
+    await page.waitForSelector('html[data-layout="simple"]');
+    await checkMenu();
+    assert.match(
+      await page.locator("main h1").innerText(),
+      /^Lista - \d{1,2}\/\d\d$/,
+    );
     await press("Aloitusopas");
     await modal().getByText("1. Valitse tuotteet").waitFor();
     await press("Valmis", modal());
@@ -50,6 +65,11 @@ try {
     await page.reload();
     await page.waitForSelector("h1");
     assert.equal(await page.getByText("Aloitusopas").count(), 0);
+    await press("Asetukset");
+    await setting("Ulkoasu");
+    await page.getByLabel("Käyttöliittymä").selectOption("advanced");
+    await press("Ostoslista");
+    await checkMenu();
     await press("Ohjeet");
     await modal().getByPlaceholder("Hae ohjeista").fill("ZIP");
     await modal().locator(".example").first().waitFor();
@@ -94,8 +114,8 @@ try {
     await modal().locator("details canvas").waitFor();
     await press("Poista sivu", modal());
     await modal().getByText("Tunnista · 1 sivu").waitFor();
-    page.once("dialog", (d) => d.accept());
     await press("Sulje", modal());
+    await press("Vahvista", modal());
     await press("Ateriat");
     await press("Uusi ryhmä");
     await modal().getByPlaceholder("Ryhmän nimi").fill("Kesken");
@@ -120,11 +140,11 @@ try {
       await modal().getByPlaceholder("Ryhmän nimi").inputValue(),
       "Kesken",
     );
-    page.once("dialog", (d) => d.dismiss());
     await modal().press("Escape");
+    await press("Peruuta", modal());
     assert.ok(await modal().isVisible());
-    page.once("dialog", (d) => d.accept());
     await press("Sulje", modal());
+    await press("Vahvista", modal());
     await press("Ateriat");
     await press("Tuo resepti linkistä");
     await press("Perusainekset");
@@ -139,8 +159,8 @@ try {
     const outgoing = page.waitForEvent("download");
     await press("Vie aineslista tiedostoon");
     const recipe = await outgoing;
-    page.once("dialog", (d) => d.accept());
     await press("Sulje", modal());
+    await press("Vahvista", modal());
     await press("Tuo resepti linkistä");
     const incoming = page.waitForEvent("filechooser");
     await press("Tuo tiedosto");
@@ -320,7 +340,7 @@ try {
     await page.context().setOffline(false);
     await press("Asetukset");
     await setting("Tietoja sovelluksesta");
-    await page.getByText("Ostoslista 33.0", { exact: true }).waitFor();
+    await page.getByText("Ostoslista 34.0", { exact: true }).waitFor();
     await page.getByText(/Offline-käyttö: valmis/).waitFor();
     await setting("Suosikit ja tuotevalinnat");
     const dictionary = page.waitForEvent("filechooser");
@@ -375,8 +395,8 @@ try {
       await modal().getByPlaceholder("Ryhmän nimi").inputValue(),
       /kopio/,
     );
-    page.once("dialog", (d) => d.accept());
     await press("Sulje", modal());
+    await press("Vahvista", modal());
     await press("Listanäkymä");
     await press("Viikko");
     await press("Ateria");
@@ -451,7 +471,6 @@ try {
     assert.equal(JSON.parse(content).format, "ostoslista-one");
     const read = page.waitForEvent("filechooser");
     await press("Tuo lista", modal());
-    page.once("dialog", (d) => d.accept());
     await (
       await read
     ).setFiles({
@@ -459,6 +478,7 @@ try {
       mimeType: "application/octet-stream",
       buffer: content,
     });
+    await press("Vahvista", modal());
     await page.locator("dialog[open]").waitFor({ state: "hidden" });
     await press("Asetukset");
     await setting("Ulkoasu");
@@ -623,6 +643,20 @@ try {
     await press("Arkistoidut listat");
     await modal().getByText("Testiostos", { exact: true }).click();
     await shot("archive");
+    const archiveRows = modal().locator(".archive-row");
+    await press("Valitse kaikki", modal());
+    await press("Poista valinnat", modal());
+    assert.ok(
+      await modal().getByRole("button", { name: "Käytä pohjana" }).isDisabled(),
+    );
+    await archiveRows.first().getByRole("checkbox").check();
+    await press("+", archiveRows.first());
+    await press("Sulje", modal());
+    await modal().getByText("Testiostos", { exact: true }).click();
+    assert.equal(
+      await archiveRows.first().locator("input[type=number]").inputValue(),
+      "1",
+    );
     await press("Käytä pohjana", modal());
     await page.locator("main .row").first().waitFor();
     assert.equal(await page.locator("main .row").count(), rowCount);
@@ -652,6 +686,23 @@ try {
     );
     await page.setViewportSize({ width: 360, height: 740 });
     await shot("simple");
+    const fields = page.locator("main .shop-searches .search");
+    assert.equal(await fields.count(), 2);
+    assert.equal(
+      (await fields.first().boundingBox()).y,
+      (await fields.last().boundingBox()).y,
+    );
+    assert.ok(
+      await page
+        .locator(".checkout")
+        .evaluate((el) => el.scrollWidth <= el.clientWidth),
+    );
+    await checkMenu();
+    await page.getByPlaceholder("Hae aterioita", { exact: true }).tap();
+    await modal().getByRole("searchbox").fill("Testiateria");
+    await shot("meal-search");
+    await press("Lisää ateria · Testiateria", modal());
+    await page.locator("main .row").nth(rowCount).waitFor();
     // Simulate an overlay keyboard without resizing the layout viewport.
     await page.evaluate(() => {
       Object.defineProperty(navigator, "virtualKeyboard", {
@@ -661,7 +712,7 @@ try {
         }),
       });
     });
-    await page.locator("main .search input").tap();
+    await page.getByPlaceholder("Hae tuotteita").tap();
     assert.ok(await typing());
     await page.evaluate(() => {
       const k = navigator.virtualKeyboard;
@@ -704,9 +755,25 @@ try {
         return (await database()).get("state");
       });
     const before = await stored();
+    await press("Lisää aterioita");
+    await modal().getByRole("searchbox").fill("Testiateria");
+    await modal()
+      .getByRole("button", { name: "Lisää ateria · Testiateria" })
+      .waitFor();
+    await press("Sulje", modal());
     await press("Listan toiminnot");
     await press("Hallitse listoja", modal());
     await press("Uusi lista", modal());
+    const newTitle = modal().getByPlaceholder("Uuden listan nimi");
+    assert.match(await newTitle.inputValue(), /^Lista - \d+\/\d\d/);
+    await newTitle.fill("Testiostos");
+    await modal()
+      .getByText(/Arkistossa on jo samanniminen/)
+      .waitFor();
+    await press("Luo lista", modal());
+    await page
+      .getByRole("heading", { name: "Testiostos", exact: true })
+      .waitFor();
     await press("Lisää tuotteita");
     await search.fill("maito");
     await modal().getByText("Kevytmaito", { exact: true }).first().tap();
@@ -779,6 +846,9 @@ try {
     await shot("confirm-order");
     await press("Poista", purchased.filter({ hasText: "Kevytmaito" }));
     assert.deepEqual((await stored()).history, before.history);
+    await modal()
+      .getByText(/Arkistossa on jo samanniminen/)
+      .waitFor();
     await press("Vahvista ostokset", modal());
     await page.locator("main .empty").waitFor();
     const recorded = await stored();
@@ -800,22 +870,50 @@ try {
     await press("Arkistoidut listat");
     await modal().locator(".tile").first().click();
     await modal().getByText("Banaani", { exact: true }).first().waitFor();
-    await modal().getByText("4 kpl", { exact: true }).first().waitFor();
+    assert.equal(
+      await modal().locator(".archive-row .step input").inputValue(),
+      "4",
+    );
     await press("Käytä pohjana", modal());
     await page.locator("main .row").filter({ hasText: "Banaani" }).waitFor();
     assert.equal(await page.locator("main .row .step input").inputValue(), "4");
     assert.equal(await page.locator("main .row").count(), 1);
     await handoff();
-    page.once("dialog", (d) => d.dismiss());
     await press("Poista lista", modal());
+    await press("Peruuta", modal());
     assert.ok((await stored()).lists[0].checkout);
-    page.once("dialog", (d) => d.accept());
+    await press("Poista lista", modal());
     await press("Poista lista", modal());
     await page.locator("dialog[open]").waitFor({ state: "hidden" });
     const discarded = await stored();
     assert.equal(discarded.lists.length, before.lists.length);
     assert.deepEqual(discarded.archives, recorded.archives);
     assert.deepEqual(discarded.history, recorded.history);
+    await checkMenu();
+    await press("Tyhjennä lista");
+    await shot("clear");
+    assert.ok(
+      await modal().evaluate((e) => e.clientHeight < innerHeight * 0.8),
+    );
+    await press("Peruuta", modal());
+    assert.deepEqual((await stored()).lists, discarded.lists);
+    await press("Tyhjennä lista");
+    await press("Tyhjennä lista", modal());
+    await page.locator("main .empty").waitFor();
+    const cleared = await stored();
+    assert.equal(cleared.lists.length, discarded.lists.length);
+    assert.deepEqual(cleared.history, recorded.history);
+    assert.deepEqual(cleared.archives, recorded.archives);
+    await press("Arkistoidut listat");
+    await modal().locator(".tile").nth(1).click();
+    await press("Valitse kaikki", modal());
+    await press("Poista valinnat", modal());
+    await archiveRows.first().getByRole("checkbox").check();
+    await press("+", archiveRows.first());
+    await press("Käytä pohjana", modal());
+    await page.locator("main .row").waitFor();
+    assert.equal(await page.locator("main .row .step input").inputValue(), "2");
+    assert.deepEqual((await stored()).archives, recorded.archives);
     assert.deepEqual(errors, []);
     console.log("Browser smoke OK");
   } catch (e) {
