@@ -63,6 +63,9 @@ function list(l) {
     ...portable(l),
     uid: l.uid,
     ...(uid(l.batchId) ? { batchId: l.batchId } : {}),
+    ...(l.checkout && (l.items.length || l.groups.length)
+      ? { checkout: l.checkout.map((r) => fields(r, "id name count ean")) }
+      : {}),
     groups: l.groups.map(group),
   };
 }
@@ -152,7 +155,14 @@ export function combine(base, local, remote, scope) {
           x.get(k),
           y.get(k),
           z.get(k),
-          merge && ((a, b, c) => [merge(a?.[0], b[0], c[0])]),
+          merge &&
+            ((a, b, c) => {
+              if ((a?.length || 0) > 1 || b.length !== 1 || c.length !== 1) {
+                conflict = true;
+                return c;
+              }
+              return [merge(a?.[0], b[0], c[0])];
+            }),
         ) || [],
     );
   }
@@ -169,10 +179,19 @@ export function combine(base, local, remote, scope) {
     const wrap = (l) => ({ list: { ...l, groups: [] }, house: {} });
     const next = reconcile(wrap(a || { items: [] }), wrap(b), wrap(c));
     conflict ||= next.conflict;
+    const batchId = take(a?.batchId, b.batchId, c.batchId);
+    // A completed or discarded round must never re-arm a later list.
+    const checkout =
+      b.batchId !== batchId
+        ? c.checkout
+        : c.batchId !== batchId
+          ? b.checkout
+          : take(a?.checkout, b.checkout, c.checkout);
     return {
       ...next.list,
       uid: c.uid,
-      batchId: take(a?.batchId, b.batchId, c.batchId),
+      batchId,
+      ...(checkout ? { checkout } : {}),
       groups: rows(a?.groups, b.groups, c.groups, (g) => g.name),
     };
   }
@@ -220,11 +239,41 @@ export function combine(base, local, remote, scope) {
     );
   }
   if (scope.history) {
+    // Two devices may complete different lists containing the same product.
+    // Merge append-only purchases by round. Leave other conflicts recoverable.
+    function mergeOrders(original, mine, theirs) {
+      const start = original?.events?.length || 0;
+      const appended = (row) => {
+        const extra = row.events?.slice(start);
+        return (
+          extra?.length &&
+          extra.every((e) => e.orderId) &&
+          same(row.events.slice(0, start), original?.events || []) &&
+          row.frequency === (original?.frequency || 0) + extra.length
+        );
+      };
+      if (!appended(mine) || !appended(theirs)) {
+        conflict = true;
+        return theirs;
+      }
+      const seen = new Map(theirs.events.map((e) => [e.orderId, e]));
+      const additions = mine.events.slice(start).filter((e) => {
+        if (!seen.has(e.orderId)) return true;
+        if (!same(seen.get(e.orderId), e)) conflict = true;
+        return false;
+      });
+      return {
+        ...theirs,
+        events: [...theirs.events, ...additions],
+        frequency: theirs.frequency + additions.length,
+      };
+    }
     out.history = rows(
       base.history,
       local.history,
       remote.history,
       (r) => r.ean || r.name,
+      mergeOrders,
     );
     out.links = dict(base.links, local.links, remote.links);
   }

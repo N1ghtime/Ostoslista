@@ -14,6 +14,7 @@ export const div = (c, ...a) => el("div", c, ...a),
   note = (t) => el("p", "muted", t),
   warning = (t) => el("p", "warn", t);
 const svg = {
+  done: "M4 12l5 5L20 6",
   archive: "M3 4h18v5H3z M5 9v11h14V9 M10 13h4",
   cloud:
     "M7 18h11a4.5 4.5 0 0 0 .4-9A7 7 0 0 0 5 10a4 4 0 0 0 2 8Z M9 13l2 2 4-4",

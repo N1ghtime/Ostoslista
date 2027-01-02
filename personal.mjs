@@ -15,7 +15,8 @@ export function personal(history, products, mappings = {}) {
     .map((row) => {
       const key = historyKey(row);
       const linked = Object.hasOwn(mappings, key) && byId.get(mappings[key]);
-      const product = linked || byCode.get(row.ean);
+      const purchased = row.events?.findLast((e) => e.productId)?.productId;
+      const product = linked || byId.get(purchased) || byCode.get(row.ean);
       if (product)
         frequency.set(
           product.sokId,
@@ -215,7 +216,7 @@ export function updateHistory(previous, incoming) {
       for (const batch of [old?.events || [], row.events || []]) {
         seq.clear();
         for (const e of batch) {
-          const key = JSON.stringify([e.date, e.paid, e.unit]);
+          const key = e.orderId || JSON.stringify([e.date, e.paid, e.unit]);
           const n = (seq.get(key) || 0) + 1;
           seq.set(key, n);
           if (n > (seen.get(key) || 0)) {

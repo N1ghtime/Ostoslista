@@ -326,6 +326,7 @@ export function receive(state, list, next) {
   Object.assign(list, next.list, {
     groups: groups(next.list.groups, list.groups),
   });
+  if (!list.items.length && !list.groups.length) delete list.checkout;
   if (!next.list.checked) delete list.checked;
   if (!next.list.collectedBy) delete list.collectedBy;
 }

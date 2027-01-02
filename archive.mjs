@@ -1,5 +1,7 @@
 import { blankList, check, validate } from "./data.mjs";
 import { archiveCopy } from "./family-data.mjs";
+import { historyKey } from "./personal.mjs";
+import { localDate } from "./daily.mjs";
 import { totals } from "./shop.mjs";
 
 export const hasRows = (list) => !!(list.items.length || list.groups.length);
@@ -15,6 +17,70 @@ function replaceCurrent(state, list) {
   };
   return { ...state, lists };
 }
+// Capture the actual combined packs in the outgoing link. Neither the review
+// screen nor an archive/template carries a previous round's checkout.
+export function checkoutLines(cart, map) {
+  check(cart.lines.length && !cart.pending.length, "Tarkista ostokset.");
+  return cart.lines.map(({ id, count, name }) => ({
+    id,
+    count,
+    name,
+    ean: map.get(id)?.ean || "",
+  }));
+}
+
+function recordOrder(history, lines, orderId) {
+  const date = localDate();
+  const next = history.slice();
+  const positions = new Map(history.map((row, i) => [historyKey(row), i]));
+  for (const { id, name, ean, count } of lines) {
+    const key = historyKey({ name, ean });
+    const i = positions.get(key) ?? next.length;
+    const previous = next[i];
+    const row = previous || {
+      name,
+      ean,
+      count: 1,
+      frequency: 0,
+      weight: false,
+    };
+    const events = [...(row.events || [])];
+    const found = events.findIndex((e) => e.orderId === orderId);
+    if (found >= 0) {
+      // Two catalogue variants can share a barcode.
+      events[found] = {
+        ...events[found],
+        quantity: events[found].quantity + count,
+      };
+    } else {
+      events.push({ date, orderId, productId: id, quantity: count });
+    }
+    next[i] = {
+      ...row,
+      events,
+      frequency: (row.frequency ?? 1) + (found < 0 ? 1 : 0),
+    };
+    positions.set(key, i);
+  }
+  return next.sort((a, b) => (b.frequency || 1) - (a.frequency || 1));
+}
+
+// Keep a usable empty list when discarding the last list or a linked room.
+export function deleteList(state, linked = false) {
+  if (state.lists.length === 1 || linked)
+    return validate(
+      replaceCurrent(state, {
+        ...blankList(linked ? state.lists[state.current].title : undefined),
+        batchId: crypto.randomUUID(),
+      }),
+    );
+  return validate({
+    ...state,
+    lists: state.lists.filter((_, i) => i !== state.current),
+    current: 0,
+  });
+}
+
 export function archiveList(state, map, title) {
   const list = state.lists[state.current];
   check(hasRows(list) && title.trim(), "Anna arkistoidulle listalle nimi.");
@@ -36,6 +102,8 @@ export function archiveList(state, map, title) {
     ...blankList(list.title),
     batchId: crypto.randomUUID(),
   });
+  if (list.checkout)
+    next.history = recordOrder(state.history, list.checkout, id);
   return validate({ ...next, archives: [entry, ...archives] });
 }
 export function useArchive(state, id) {

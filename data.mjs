@@ -413,6 +413,21 @@ export function validate(state) {
     check(label(l.title) && Array.isArray(l.items) && Array.isArray(l.groups));
     l.groups.forEach(group);
     l.items.forEach(row);
+    if (l.checkout !== undefined) {
+      check(
+        Array.isArray(l.checkout) &&
+          l.checkout.length > 0 &&
+          l.checkout.every(
+            (r) =>
+              id(r.id) &&
+              qty(r.count) &&
+              label(r.name) &&
+              typeof r.ean === "string" &&
+              /^(?:|\d{8}|\d{12,14})$/.test(r.ean),
+          ) &&
+          new Set(l.checkout.map((r) => r.id)).size === l.checkout.length,
+      );
+    }
     if (l.photo)
       check(typeof l.photo === "string" && /^[\w+/=]+$/.test(l.photo));
   }
@@ -726,7 +741,14 @@ export const dateOK = (t) =>
   new Date(t).toISOString().slice(0, 10) === t;
 export function events(data) {
   check(Array.isArray(data) && data.length <= 50000);
-  return data.map(({ date, paid, unit }) => {
+  return data.map(({ date, paid, unit, orderId, productId, quantity }) => {
+    if (orderId != null)
+      check(
+        typeof orderId === "string" &&
+          /^[a-f0-9-]{36}$/.test(orderId) &&
+          id(productId) &&
+          integer(quantity),
+      );
     check(
       dateOK(date) &&
         [paid, unit].every(
@@ -735,6 +757,7 @@ export function events(data) {
     );
     return {
       date,
+      ...(orderId != null ? { orderId, productId, quantity } : {}),
       ...(paid != null ? { paid } : {}),
       ...(unit != null ? { unit } : {}),
     };
