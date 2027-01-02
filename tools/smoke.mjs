@@ -320,7 +320,7 @@ try {
     await page.context().setOffline(false);
     await press("Asetukset");
     await setting("Tietoja sovelluksesta");
-    await page.getByText("Ostoslista 32.0", { exact: true }).waitFor();
+    await page.getByText("Ostoslista 33.0", { exact: true }).waitFor();
     await page.getByText(/Offline-käyttö: valmis/).waitFor();
     await setting("Suosikit ja tuotevalinnat");
     const dictionary = page.waitForEvent("filechooser");
@@ -733,7 +733,7 @@ try {
     await shot("completion");
     await press("Ostokset tehty", modal());
     await modal()
-      .getByText(/Ostohistoriaan kirjataan/)
+      .getByText(/sekä arkistoon että ostohistoriaan/)
       .waitFor();
     const purchased = page.locator(".purchase-line");
     await press("+", purchased);
@@ -795,11 +795,16 @@ try {
       "Banaani",
     );
     assert.deepEqual(recorded.archives[0].lines, [
-      { name: "Kevytmaito", count: 2 },
+      { name: "Banaani", count: 4 },
     ]);
     await press("Arkistoidut listat");
     await modal().locator(".tile").first().click();
+    await modal().getByText("Banaani", { exact: true }).first().waitFor();
+    await modal().getByText("4 kpl", { exact: true }).first().waitFor();
     await press("Käytä pohjana", modal());
+    await page.locator("main .row").filter({ hasText: "Banaani" }).waitFor();
+    assert.equal(await page.locator("main .row .step input").inputValue(), "4");
+    assert.equal(await page.locator("main .row").count(), 1);
     await handoff();
     page.once("dialog", (d) => d.dismiss());
     await press("Poista lista", modal());

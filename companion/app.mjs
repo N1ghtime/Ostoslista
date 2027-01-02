@@ -361,7 +361,7 @@ async function start() {
   try {
     db = await database();
     const saved = await db.get("state");
-    s = saved || { ...initial(), seenRelease: "32" };
+    s = saved || { ...initial(), seenRelease: "33" };
     onboarding = await setup(
       db,
       !saved,
@@ -547,20 +547,20 @@ function render() {
   main.replaceChildren([shopping, groups, weekView, settings][tab]());
   if (
     tab === 0 &&
-    s.seenRelease !== "32" &&
+    s.seenRelease !== "33" &&
     !onboarding.banner() &&
     s.lists.some((l) => l.items.length || l.groups.length)
   )
     main.prepend(
       split(
         btn(
-          "Mitä uutta versiossa 32?",
+          "Mitä uutta versiossa 33?",
           () => showHelp("", true),
           "plain",
           "help",
         ),
         tool("close", "Piilota päivitysuutiset", () => {
-          s.seenRelease = "32";
+          s.seenRelease = "33";
           return changed();
         }),
       ),
@@ -3027,7 +3027,7 @@ function settings() {
   const last = onboarding.exportedAt();
   const top = div(
     "setup-card stack tight",
-    split(title("Asetukset"), bold("32.0")),
+    split(title("Asetukset"), bold("33.0")),
     bold(s.pickup || "Valitse noutomyymälä"),
     note(
       index.length +

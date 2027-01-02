@@ -144,6 +144,7 @@ export async function setup(db, newUser, render, settings, exportData, scan) {
       "details",
       "",
       el("summary", "", "Päivityshistoria"),
+      note("33 · Vahvistetut ostokset listapohjaksi"),
       note("32 · Ostettujen tuotteiden ja määrien muokkaus"),
       note("31 · Ostosten vahvistaminen ja listan poistaminen"),
       note("30 · Tuoteosastot, yksinkertainen näkymä ja valkoinen ulkoasu"),
@@ -159,7 +160,7 @@ export async function setup(db, newUser, render, settings, exportData, scan) {
     );
     return div(
       "panel stack tight",
-      title("Ostoslista 32.0"),
+      title("Ostoslista 33.0"),
       el("p", "muted network", connectionLabel()),
       cache,
       storage,

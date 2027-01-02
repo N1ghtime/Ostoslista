@@ -190,7 +190,9 @@ export function confirmArchive(
   win.body.append(
     field("Listan nimi arkistossa", name),
     note(
-      "Nykyinen lista tallentuu pohjaksi ja tyhjenee. Muut listat säilyvät.",
+      list.checkout
+        ? "Vahvistus tyhjentää nykyisen listan. Muut listat säilyvät."
+        : "Nykyinen lista tallentuu pohjaksi ja tyhjenee. Muut listat säilyvät.",
     ),
   );
   if (list.checkout) {
@@ -211,8 +213,12 @@ export function confirmArchive(
         "stack tight",
         el("h3", "", "Ostetut tuotteet"),
         note(
-          "Tarkista tuotteet S-kauppojen tilauksesta. Ostohistoriaan kirjataan alla olevat tuotteet. Muutokset eivät vaikuta listapohjaan tai tilaukseen.",
+          "Tarkista tuotteet ja määrät tilauksestasi. Vahvistettu lista tallentuu sekä arkistoon että ostohistoriaan.",
         ),
+        list.groups.length > 0 &&
+          note(
+            "Aterioiden ainekset tallentuvat pohjaan ostettuina pakkauksina. Omat ateriat säilyvät ennallaan.",
+          ),
       ),
       editor.box,
     );
@@ -237,7 +243,13 @@ export function confirmArchive(
       warning("Jaettu lista tyhjenee kaikilta. Arkisto jää tälle laitteelle."),
     );
   if (pending.length)
-    win.body.append(warning("Myös keskeneräiset rivit tallennetaan pohjaan."));
+    win.body.append(
+      warning(
+        list.checkout
+          ? "Keskeneräiset rivit jäävät pois pohjasta. Lisää puuttuvat ostokset ennen vahvistamista."
+          : "Myös keskeneräiset rivit tallennetaan pohjaan.",
+      ),
+    );
   win.foot.append(btn("Peruuta", win.d.requestDismiss, "plain"), finish);
 }
 export function openArchives(state, shared, save) {
@@ -305,11 +317,7 @@ export function openArchives(state, shared, save) {
     for (const r of e.lines)
       view.body.append(split(div("grow", r.name), bold(r.count + " kpl")));
     if (!e.lines.length) view.body.append(note("Ei valmiita tuoterivejä."));
-    const details = el(
-      "details",
-      "",
-      el("summary", "", "Kaikki alkuperäiset rivit"),
-    );
+    const details = el("details", "", el("summary", "", "Pohjan kaikki rivit"));
     for (const g of [{ parts: e.items }, ...e.groups]) {
       if (g.name) details.append(bold(g.name + " × " + g.batches));
       for (const r of g.parts)

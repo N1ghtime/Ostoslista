@@ -99,7 +99,7 @@ const topics = [
   [
     "Mitä uutta?",
     "star",
-    "Versiossa 32.0 voit korjata S-kaupoista ostamasi tuotteet ja määrät ennen kuin ne tallentuvat ostohistoriaan. Käytä painikkeita Lisää tuote, Vaihda ja Poista tai säädä määrää painikkeilla − ja +.",
+    "Versiossa 33.0 arkistoon ja ostohistoriaan tallentuvat samat vahvistamasi tuotteet ja määrät. Kun valitset Käytä pohjana, saat kopion korjatusta ostoslistasta.",
     "Listan toiminnot → Ostokset tehty → Vahvista ostokset",
     "Miten saan päivityksen?",
     "Avaa sovellus verkossa ja valitse Päivitä sovellus, kun uusi versio on valmis. Tallenna ensin keskeneräiset muutokset.",
@@ -116,7 +116,7 @@ const topics = [
   [
     "Arkistoidut listat",
     "archive",
-    "Palaa tilauksen jälkeen sovellukseen ja valitse Ostokset tehty. Voit nimetä pohjan ennen vahvistamista. Jos avasit ostoskorin Avaa S-kaupassa -linkistä, tarkista ostetut tuotteet ja määrät tilauksesta. Korjaukset tallentuvat vahvistuksen jälkeen vain ostohistoriaan. Listapohja säilyy ennallaan. Perhetilassa arkisto jaetaan listojen mukana.",
+    "Palaa tilauksen jälkeen sovellukseen ja valitse Ostokset tehty. Voit nimetä pohjan ennen vahvistamista. Jos avasit ostoskorin Avaa S-kaupassa -linkistä, tarkista ostetut tuotteet ja määrät tilauksesta. Korjatut tuotteet ja määrät tallentuvat sekä listapohjaan että ostohistoriaan. Aterioiden ainekset näkyvät pohjassa ostettuina pakkauksina. Perhetilassa arkisto jaetaan listojen mukana.",
     "Listan toiminnot → Arkistoidut listat → Käytä pohjana",
     "Muuttuuko alkuperäinen pohja?",
     "Saat muokattavan kopion ilman keräysmerkintöjä. Jos nykyisellä listalla on tuotteita, kopio avautuu erillisenä listana. Arkistointi ei kirjaa kuluja.",

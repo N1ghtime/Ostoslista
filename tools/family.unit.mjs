@@ -291,7 +291,12 @@ test("Only a handed-off basket enters purchase history, once per product, withou
   const next = archiveList(saved, map, "Order");
   assert.equal(next.lists[0].checkout, undefined);
   assert.equal(next.archives[0].checkout, undefined);
-  assert.equal(next.archives[0].lines[0].count, 12);
+  assert.equal(next.archives[0].lines[0].count, 5);
+  assert.deepEqual(next.archives[0].groups, []);
+  assert.deepEqual(next.archives[0].items, [
+    productRow(withCode, 5),
+    productRow(other, 3),
+  ]);
   const [first, second] = next.history;
   assert.equal(first.frequency, 5);
   assert.equal(first.events[0].paid, 125);
@@ -302,6 +307,10 @@ test("Only a handed-off basket enters purchase history, once per product, withou
   assert.equal(personal(next.history, [withCode, other]).matched, 2);
   assert.deepEqual(saved.history, [previous]);
   const copy = useArchive(next, next.archives[0].id);
+  assert.deepEqual(
+    checkoutLines(totals(copy.lists[0], map), map),
+    list.checkout,
+  );
   assert.deepEqual(archiveList(copy, map, "Copy").history, next.history);
   copy.lists[0].checkout = checkoutLines(totals(copy.lists[0], map), map);
   const repeat = archiveList(copy, map, "Repeat");
@@ -381,7 +390,7 @@ test("Family handoff survives a device change and completion respects history sh
   );
 });
 
-test("Corrections affect only the recorded products and retain the template, basket and sharing rules", () => {
+test("Corrected purchase becomes the reusable archive and shares independently of history", async () => {
   const s = initial(),
     list = s.lists[0];
   const apple = {
@@ -413,10 +422,15 @@ test("Corrections affect only the recorded products and retain the template, bas
   const next = archiveList(s, map, "Completed", corrected);
   assert.deepEqual(s.history, []);
   assert.deepEqual(list.checkout, checkoutLines(totals(list, map), map));
-  assert.deepEqual(
-    next.archives[0].items.map((r) => r.id),
-    [product.sokId, milk.sokId],
-  );
+  assert.deepEqual(next.archives[0].items, [productRow(apple, 5)]);
+  assert.deepEqual(next.archives[0].lines, [{ name: apple.name, count: 5 }]);
+  const synced = applyFamily(initial(), projectFamily(next, defaults));
+  const restored = await readBackup(await backup(synced));
+  const copy = useArchive(restored, restored.archives[0].id);
+  assert.deepEqual(copy.lists[copy.current].items, [productRow(apple, 5)]);
+  assert.deepEqual(copy.history, []);
+  copy.lists[copy.current].items[0].count = 1;
+  assert.equal(copy.archives[0].items[0].count, 5);
   assert.equal(next.history.length, 1);
   assert.equal(next.history[0].ean, apple.ean);
   assert.equal(next.history[0].events[0].quantity, 5);
