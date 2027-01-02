@@ -2,10 +2,16 @@
 
 Open [Ostoslista](https://n1ghtime.github.io/Ostoslista/) in a permitted current Chrome or Edge profile. No install or sign-in is required. The public app uses separate Cloudflare Workers for recipe links and optional shared lists. The local PC edition uses its own reader. These are separate browser origins and have separate local data. Back up before changing devices, origins or profiles.
 
+## Version 32.0 — correct an order before recording it
+
+After opening the basket with **Avaa S-kaupassa**, return to **Ostokset tehty** and compare **Ostetut tuotteet** with your S-kaupat order. Adjust quantities with − and +, choose **Vaihda** to substitute a product, **Poista** to remove it or **Kumoa** to restore it. **Lisää tuote** opens the catalogue. Selecting a product already included adds to its quantity.
+
+**Vahvista ostokset** records the corrected items in purchase history. The reusable template keeps the current shopping list and its meal groups. Corrections stay in this dialog until confirmation. Cancelling leaves the last basket available for another attempt. The app cannot see or change orders on the retailer's website.
+
 ## Version 31.0 — finish or discard a list
 
 - Choose **Tarkista ostokset → Avaa S-kaupassa** to open the basket. Opening it does not record a purchase. After ordering, return and choose **Ostokset tehty → Vahvista ostokset** from the review or **Listan toiminnot (…)**.
-- Confirmation archives the current list as a reusable template and clears it. If you opened the basket, **Ostohistoria** also gains one purchase per distinct product with the date and combined pack count from the last basket opened for this list. The confirmation shows those products. Changes and payments on the external site are invisible to the app. No receipt amount is assumed.
+- Confirmation archives the current list as a reusable template and clears it. If you opened the basket, **Ostohistoria** also gains one purchase per distinct product with the date and confirmed pack count. The initial quantities come from the last basket opened for this list. The confirmation shows those products. Changes and payments on the external site are invisible to the app. No receipt amount is assumed.
 - Without a basket handoff, completion saves just the template. **Poista lista** discards the active list after confirmation, without adding an archive or a purchase. An empty list remains when discarding the only list. Existing history and saved templates stay intact.
 - In family mode the active basket travels with the list. Update all devices to 31.0 for cross-device completion. History only syncs if enabled for the family.
 

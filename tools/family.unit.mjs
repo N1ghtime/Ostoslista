@@ -175,6 +175,7 @@ test("Encrypted catalogue resumes an interrupted upload and download and reuses 
 
 import {
   archiveList,
+  putPurchase,
   useArchive,
   checkoutLines,
   deleteList,
@@ -377,5 +378,53 @@ test("Family handoff survives a device change and completion respects history sh
     combine(base, sent, projectFamily(deleteList(s), scope), scope).data
       .lists[0].checkout,
     undefined,
+  );
+});
+
+test("Corrections affect only the recorded products and retain the template, basket and sharing rules", () => {
+  const s = initial(),
+    list = s.lists[0];
+  const apple = {
+    sokId: "999999993",
+    name: "Omena",
+    ean: "12345678",
+    pack: "1 kpl",
+  };
+  const milk = { sokId: "999999994", name: "Maito", pack: "1 l" };
+  const map = new Map([product, apple, milk].map((p) => [p.sokId, p]));
+  identify(s);
+  list.items.push(productRow(product, 2), productRow(milk, 1));
+  const original = checkoutLines(totals(list, map), map);
+  // A draft cannot turn a list without a handoff into a purchase.
+  assert.deepEqual(archiveList(s, map, "No checkout", original).history, []);
+  list.checkout = original;
+  const draft = structuredClone(original);
+  const replaced = putPurchase(draft, apple, 1, draft[0]);
+  assert.equal(replaced[0].count, 2);
+  const corrected = putPurchase(replaced.slice(0, 1), apple, 3);
+  assert.equal(corrected.length, 1);
+  assert.equal(corrected[0].count, 5);
+  assert.equal(putPurchase(replaced, apple, 1, replaced[1])[0].count, 3);
+  assert.throws(() => putPurchase(corrected, apple, 995));
+  assert.throws(() => archiveList(s, map, "Invalid", []));
+  assert.throws(() =>
+    archiveList(s, map, "Invalid", [{ ...corrected[0], count: 0 }]),
+  );
+  const next = archiveList(s, map, "Completed", corrected);
+  assert.deepEqual(s.history, []);
+  assert.deepEqual(list.checkout, checkoutLines(totals(list, map), map));
+  assert.deepEqual(
+    next.archives[0].items.map((r) => r.id),
+    [product.sokId, milk.sokId],
+  );
+  assert.equal(next.history.length, 1);
+  assert.equal(next.history[0].ean, apple.ean);
+  assert.equal(next.history[0].events[0].quantity, 5);
+  assert.equal(next.history[0].events[0].productId, apple.sokId);
+  assert.equal(projectFamily(next, defaults).history, undefined);
+  assert.equal(
+    projectFamily(next, { ...defaults, history: true }).history[0].events[0]
+      .quantity,
+    5,
   );
 });

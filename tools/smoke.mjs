@@ -320,7 +320,7 @@ try {
     await page.context().setOffline(false);
     await press("Asetukset");
     await setting("Tietoja sovelluksesta");
-    await page.getByText("Ostoslista 31.0", { exact: true }).waitFor();
+    await page.getByText("Ostoslista 32.0", { exact: true }).waitFor();
     await page.getByText(/Offline-käyttö: valmis/).waitFor();
     await setting("Suosikit ja tuotevalinnat");
     const dictionary = page.waitForEvent("filechooser");
@@ -735,12 +735,50 @@ try {
     await modal()
       .getByText(/Ostohistoriaan kirjataan/)
       .waitFor();
+    const purchased = page.locator(".purchase-line");
+    await press("+", purchased);
+    assert.equal(await purchased.locator("input").inputValue(), "3");
+    await press("Poista", purchased);
+    assert.ok(
+      await modal()
+        .getByRole("button", { name: "Vahvista ostokset" })
+        .isDisabled(),
+    );
+    await press("Kumoa", purchased);
     await press("Peruuta", modal());
-    assert.deepEqual((await stored()).history, before.history);
+    const cancelled = await stored();
+    assert.equal(cancelled.lists[cancelled.current].checkout[0].count, 2);
+    assert.deepEqual(cancelled.history, before.history);
     await page.reload();
     await press("Listan toiminnot");
     await press("Ostokset tehty", modal());
+    assert.equal(await purchased.locator("input").inputValue(), "2");
+    await press("Vaihda", purchased);
+    await search.fill("banaani");
+    await modal().getByText("Banaani", { exact: true }).first().tap();
+    await purchased.getByText("Banaani", { exact: true }).waitFor();
+    assert.equal(await purchased.locator("input").inputValue(), "2");
+    await press("+", purchased);
+    await press("Lisää tuote", modal());
+    await search.fill("maito");
+    await modal().getByText("Kevytmaito", { exact: true }).first().tap();
+    await press("Lisää", modal());
+    await search.fill("banaani");
+    await modal().getByText("Banaani", { exact: true }).first().tap();
+    await press("Lisää", modal());
+    await press("Valmis", modal());
+    assert.equal(await purchased.count(), 2);
+    assert.equal(
+      await purchased
+        .filter({ hasText: "Banaani" })
+        .locator("input")
+        .inputValue(),
+      "4",
+    );
+    assert.ok(await modal().evaluate((e) => e.scrollWidth <= e.clientWidth));
     await shot("confirm-order");
+    await press("Poista", purchased.filter({ hasText: "Kevytmaito" }));
+    assert.deepEqual((await stored()).history, before.history);
     await press("Vahvista ostokset", modal());
     await page.locator("main .empty").waitFor();
     const recorded = await stored();
@@ -749,7 +787,16 @@ try {
       .flatMap((r) => r.events || [])
       .filter((e) => e.orderId === recorded.archives[0].id);
     assert.equal(purchases.length, 1);
-    assert.equal(purchases[0].quantity, 2);
+    assert.equal(purchases[0].quantity, 4);
+    assert.equal(
+      recorded.history.find((r) =>
+        r.events?.some((e) => e.orderId === recorded.archives[0].id),
+      ).name,
+      "Banaani",
+    );
+    assert.deepEqual(recorded.archives[0].lines, [
+      { name: "Kevytmaito", count: 2 },
+    ]);
     await press("Arkistoidut listat");
     await modal().locator(".tile").first().click();
     await press("Käytä pohjana", modal());
