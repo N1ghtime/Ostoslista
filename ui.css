@@ -1500,3 +1500,56 @@ dialog.short-view[open] {
 [data-theme="white"] :is(input, progress) {
   accent-color: #000;
 }
+
+.purchase-items {
+  border-top: 1px solid var(--line);
+}
+.purchase-line {
+  padding: 12px 0 6px;
+  border-bottom: 1px solid var(--line);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.purchase-line .pic {
+  height: 38px;
+  width: 38px;
+  border-radius: 10px;
+}
+.purchase-line .pic img {
+  height: 34px;
+  width: 34px;
+}
+.purchase-line.excluded .line {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+.purchase-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.purchase-controls > :first-child {
+  margin-right: auto;
+}
+.purchase-controls button {
+  min-height: 44px;
+  padding-inline: 8px;
+}
+.purchase-controls .step button {
+  min-width: 40px;
+}
+@media (max-width: 620px) {
+  .purchase-line {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .purchase-controls .step input {
+    width: 38px;
+  }
+  .purchase-controls {
+    gap: 2px;
+  }
+}

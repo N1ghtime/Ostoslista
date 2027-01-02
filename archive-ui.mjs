@@ -1,6 +1,7 @@
-import { hasRows, archiveList, useArchive } from "./archive.mjs";
+import { hasRows, archiveList, useArchive, putPurchase } from "./archive.mjs";
 import {
   btn,
+  step,
   modal,
   field,
   input,
@@ -44,28 +45,153 @@ function commit(win, label, prepare, save, done, message, style = "primary") {
   return button;
 }
 
-export function confirmArchive(state, map, shared, save, close) {
+// Edit a private copy. In particular, closing a nested picker or retrying
+// a failed write must never modify the basket stored on the shared list.
+function purchaseEditor(checkout, map, picker, picture, confirm) {
+  let rows = structuredClone(checkout);
+  const removed = new Set();
+  const active = () => rows.filter((r) => !removed.has(r));
+  const summary = bold("");
+  summary.setAttribute("aria-live", "polite");
+  const items = div("purchase-items");
+  function update() {
+    const lines = active();
+    summary.textContent = lines.length
+      ? count(lines.length) +
+        " · " +
+        lines.reduce((sum, r) => sum + r.count, 0) +
+        " kpl"
+      : "Lisää tai palauta tuote ennen vahvistamista.";
+    confirm.disabled = !lines.length;
+  }
+  function choose(replace) {
+    picker({
+      row: replace,
+      term: replace?.name || "",
+      shopping: true,
+      multi: !replace,
+      defer: true,
+      purchaseDraft: active,
+      onPick: (product, amount) => {
+        const prior = rows.find((r) => r.id === product.sokId);
+        const next = putPurchase(
+          rows.filter((r) => r !== prior || !removed.has(r)),
+          product,
+          amount,
+          replace,
+        );
+        if (prior) removed.delete(prior);
+        rows = next;
+        draw();
+      },
+    });
+  }
+  function draw() {
+    items.replaceChildren();
+    for (const row of rows) {
+      const item = div("purchase-line");
+      item.setAttribute("role", "group");
+      item.setAttribute("aria-label", row.name);
+      const product = map.get(row.id);
+      const label = div(
+        "line",
+        div("pic", picture(product)),
+        div(
+          "grow",
+          bold(row.name),
+          product?.pack &&
+            !row.name.includes(product.pack) &&
+            note(product.pack),
+        ),
+      );
+      const controls = div("purchase-controls");
+      function show() {
+        const omitted = removed.has(row);
+        item.classList.toggle("excluded", omitted);
+        if (omitted) {
+          controls.replaceChildren(
+            note("Poistettu · " + row.count + " kpl"),
+            btn(
+              "Kumoa",
+              () => {
+                removed.delete(row);
+                show();
+                update();
+              },
+              "tint",
+            ),
+          );
+        } else {
+          controls.replaceChildren(
+            step(
+              row.count,
+              (n) => {
+                row.count = n;
+                update();
+              },
+              "Määrä · " + row.name,
+            ),
+            btn("Vaihda", () => choose(row), "plain"),
+            btn(
+              "Poista",
+              () => {
+                removed.add(row);
+                show();
+                update();
+              },
+              "danger plain",
+            ),
+          );
+        }
+      }
+      item.append(label, controls);
+      items.append(item);
+      show();
+    }
+    update();
+  }
+  draw();
+  const box = div(
+    "stack tight",
+    split(
+      summary,
+      btn("Lisää tuote", () => choose(), "tint", "plus"),
+    ),
+    items,
+  );
+  return { box, active };
+}
+
+export function confirmArchive(
+  state,
+  map,
+  shared,
+  save,
+  close,
+  picker,
+  picture,
+) {
   const list = state.lists[state.current],
     win = modal("Ostokset tehty");
   const name = input(list.title, "Arkistonimi");
   name.maxLength = 120;
   const { lines, pending } = totals(list, map);
+  let editor;
+  const finish = commit(
+    win,
+    "Vahvista ostokset",
+    () => archiveList(state, map, name.value, editor?.active()),
+    save,
+    close,
+    list.checkout
+      ? "Ostos kirjattu ja lista arkistoitu"
+      : "Lista arkistoitu ilman ostokirjausta",
+  );
   win.body.append(
     field("Listan nimi arkistossa", name),
-    bold(count(lines.length) + " · " + date(Date.now())),
     note(
-      "Lista tallentuu pohjaksi tuotteineen, määrineen ja ryhmineen. Nykyinen lista tyhjenee. Muut listat säilyvät.",
+      "Nykyinen lista tallentuu pohjaksi ja tyhjenee. Muut listat säilyvät.",
     ),
-    list.checkout
-      ? bold(
-          "Ostohistoriaan kirjataan viimeksi S-kaupoissa avattu ostoskori (" +
-            count(list.checkout.length) +
-            ").",
-        )
-      : note(
-          "Et avannut tämän listan ostoskoria S-kaupoissa. Ostohistoria ei muutu.",
-        ),
-    note("Vahvista tilaus erikseen S-kaupoissa. Maksusummaa ei kirjata."),
   );
   if (list.checkout) {
     const amounts = new Map(lines.map((r) => [r.id, r.count]));
@@ -73,24 +199,33 @@ export function confirmArchive(state, map, shared, save, close) {
       pending.length ||
       amounts.size !== list.checkout.length ||
       list.checkout.some((r) => amounts.get(r.id) !== r.count)
-    ) {
+    )
       win.body.append(
         warning(
-          "Lista on muuttunut. Arkistoon tallennetaan nykyinen lista. Tarkista ostohistoriaan kirjattavat tuotteet tai avaa päivitetty ostoskori S-kaupoissa.",
+          "Lista on muuttunut. Alla on viimeksi S-kaupoissa avattu ostoskori.",
         ),
       );
-    }
+    editor = purchaseEditor(list.checkout, map, picker, picture, finish);
     win.body.append(
-      el(
-        "details",
-        "",
-        el("summary", "", "Ostohistoriaan kirjattavat tuotteet"),
-        ...list.checkout.map((r) =>
-          split(note(r.name), bold(r.count + " kpl")),
+      div(
+        "stack tight",
+        el("h3", "", "Ostetut tuotteet"),
+        note(
+          "Tarkista tuotteet S-kauppojen tilauksesta. Ostohistoriaan kirjataan alla olevat tuotteet. Muutokset eivät vaikuta listapohjaan tai tilaukseen.",
         ),
       ),
+      editor.box,
     );
-  }
+  } else
+    win.body.append(
+      bold(count(lines.length) + " · " + date(Date.now())),
+      note(
+        "Et avannut tämän listan ostoskoria S-kaupoissa. Ostohistoria ei muutu.",
+      ),
+    );
+  win.body.append(
+    note("Vahvista tilaus erikseen S-kaupoissa. Maksusummaa ei kirjata."),
+  );
   if (shared === "family")
     win.body.append(
       note(
@@ -103,19 +238,7 @@ export function confirmArchive(state, map, shared, save, close) {
     );
   if (pending.length)
     win.body.append(warning("Myös keskeneräiset rivit tallennetaan pohjaan."));
-  win.foot.append(
-    btn("Peruuta", win.d.requestDismiss, "plain"),
-    commit(
-      win,
-      "Vahvista ostokset",
-      () => archiveList(state, map, name.value),
-      save,
-      close,
-      list.checkout
-        ? "Ostos kirjattu ja lista arkistoitu"
-        : "Lista arkistoitu ilman ostokirjausta",
-    ),
-  );
+  win.foot.append(btn("Peruuta", win.d.requestDismiss, "plain"), finish);
 }
 export function openArchives(state, shared, save) {
   const win = modal("Arkistoidut listat");

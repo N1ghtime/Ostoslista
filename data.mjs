@@ -278,6 +278,21 @@ export async function exportCatalogue(c) {
   }
   return out + '],"sha256":"' + (await sha(out)) + '"}\n';
 }
+export function validateCheckout(lines) {
+  check(
+    Array.isArray(lines) &&
+      lines.length > 0 &&
+      lines.every(
+        (r) =>
+          id(r.id) &&
+          qty(r.count) &&
+          label(r.name) &&
+          typeof r.ean === "string" &&
+          /^(?:|\d{8}|\d{12,14})$/.test(r.ean),
+      ) &&
+      new Set(lines.map((r) => r.id)).size === lines.length,
+  );
+}
 export function validate(state) {
   check(
     state.version === 2 &&
@@ -413,21 +428,7 @@ export function validate(state) {
     check(label(l.title) && Array.isArray(l.items) && Array.isArray(l.groups));
     l.groups.forEach(group);
     l.items.forEach(row);
-    if (l.checkout !== undefined) {
-      check(
-        Array.isArray(l.checkout) &&
-          l.checkout.length > 0 &&
-          l.checkout.every(
-            (r) =>
-              id(r.id) &&
-              qty(r.count) &&
-              label(r.name) &&
-              typeof r.ean === "string" &&
-              /^(?:|\d{8}|\d{12,14})$/.test(r.ean),
-          ) &&
-          new Set(l.checkout.map((r) => r.id)).size === l.checkout.length,
-      );
-    }
+    if (l.checkout !== undefined) validateCheckout(l.checkout);
     if (l.photo)
       check(typeof l.photo === "string" && /^[\w+/=]+$/.test(l.photo));
   }

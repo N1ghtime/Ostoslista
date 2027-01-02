@@ -325,7 +325,7 @@ function purchaseButton(close) {
       : "";
   return btn(
     "Ostokset tehty",
-    () => confirmArchive(s, map, shared, saveArchive, close),
+    () => confirmArchive(s, map, shared, saveArchive, close, picker, picture),
     "tint",
     "done",
   );
@@ -361,7 +361,7 @@ async function start() {
   try {
     db = await database();
     const saved = await db.get("state");
-    s = saved || { ...initial(), seenRelease: "31" };
+    s = saved || { ...initial(), seenRelease: "32" };
     onboarding = await setup(
       db,
       !saved,
@@ -547,20 +547,20 @@ function render() {
   main.replaceChildren([shopping, groups, weekView, settings][tab]());
   if (
     tab === 0 &&
-    s.seenRelease !== "31" &&
+    s.seenRelease !== "32" &&
     !onboarding.banner() &&
     s.lists.some((l) => l.items.length || l.groups.length)
   )
     main.prepend(
       split(
         btn(
-          "Mitä uutta versiossa 31?",
+          "Mitä uutta versiossa 32?",
           () => showHelp("", true),
           "plain",
           "help",
         ),
         tool("close", "Piilota päivitysuutiset", () => {
-          s.seenRelease = "31";
+          s.seenRelease = "32";
           return changed();
         }),
       ),
@@ -674,6 +674,7 @@ function picker({
   shopping = false,
   listEdit = false,
   defer = false,
+  purchaseDraft,
 }) {
   const { d, body, close, foot } = modal(
     row ? "Vaihda tuote" : "Lisää tuotteita",
@@ -763,7 +764,7 @@ function picker({
     tags,
     s.store && s.pickup && s.store !== s.pickup && note("Hinnat · " + s.store),
   );
-  if (row && !linking)
+  if (row && !linking && !purchaseDraft)
     bar.append(
       checkBox(
         "Muista valinta · " + (row.term || row.name || term),
@@ -813,6 +814,7 @@ function picker({
     });
     const unresolved =
       !linking &&
+      !purchaseDraft &&
       q.value.trim() &&
       !filter.department &&
       !filter.origin &&
@@ -900,7 +902,12 @@ function picker({
       if (none) results.append(note("Muut luettelon tuotteet"));
     }
     const inCart = new Map(
-      listEdit ? totals(current(), map).lines.map((l) => [l.id, l.count]) : [],
+      (purchaseDraft
+        ? purchaseDraft()
+        : listEdit
+          ? totals(current(), map).lines
+          : []
+      ).map((l) => [l.id, l.count]),
     );
     for (const p of list.slice(0, limit)) {
       const box = div("row");
@@ -912,7 +919,7 @@ function picker({
       const already = inCart.get(p.sokId);
       const pick = async (n) => {
         const label = row?.term || term || q.value;
-        if (q.value.trim() && !row)
+        if (q.value.trim() && !row && !purchaseDraft)
           s.queries = recentQueries(s.queries || [], q.value);
         if (existing) {
           existing.count = n;
@@ -948,7 +955,9 @@ function picker({
         );
 
         box.append(controls);
-        if (already && existing?.count !== already)
+        if (already && purchaseDraft)
+          box.append(note("Lisätään aiempaan määrään (" + already + " kpl)."));
+        else if (already && existing?.count !== already)
           box.append(
             note(
               "Muokkaat erillistä määrää. Ryhmien tuotteet säilyvät ennallaan.",
@@ -972,7 +981,7 @@ function picker({
         picture(p),
         p.name,
         [
-          already && "Listalla × " + already,
+          already && (purchaseDraft ? "Ostettu × " : "Listalla × ") + already,
           packLabel(p),
           stats.frequency.has(p.sokId) &&
             stats.frequency.get(p.sokId) + " ostoa",
@@ -3018,7 +3027,7 @@ function settings() {
   const last = onboarding.exportedAt();
   const top = div(
     "setup-card stack tight",
-    split(title("Asetukset"), bold("31.0")),
+    split(title("Asetukset"), bold("32.0")),
     bold(s.pickup || "Valitse noutomyymälä"),
     note(
       index.length +
